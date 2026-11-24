@@ -1,1 +1,2 @@
-from .bridge import CorpusCallosumBridge as CorpusCallosum, CorpusCallosumBridge
+from .bridge import CorpusCallosumBridge
+from .intent_router import CorpusCallosum, TextGenerationClient

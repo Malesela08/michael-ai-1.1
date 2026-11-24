@@ -1,15 +1,18 @@
 # Dependencies imported by the Python tools and services in this workspace.
 crewai
+fastapi
 langchain-community
 mcp>=1.1.0,<2.0.0
 numpy>=1.24.0
 opencv-python-headless>=4.8.0
+pydantic
 pytest>=7.4.0
 python-dotenv>=1.0.0
 pyrtlsdr
 requests
 spacy
 torch
+uvicorn
 
 # Optional spaCy language model for 2026-06/nlp_engine.py:
 # python -m spacy download en_core_web_sm
