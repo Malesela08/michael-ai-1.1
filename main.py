@@ -1,11 +1,21 @@
 # Master Execution Loop for Michael AI
 # "Autonomous Edge Security, Multi-Agency Dispatch & Victim Safe Zone Routing"
 
+import argparse
+import json
+import os
+from pathlib import Path
+from typing import Any
+
 from agents.provincial_threats import get_provincial_threat_level
 from agents.zero_tolerance import enforce_zero_tolerance
 from agents.self_learning import evaluate_adaptive_threat
 from agents.protection_order import ProtectionOrderMonitor, evaluate_public_protection_order
 from agents.database_logger import MichaelTelemetryDB
+from can_ecu_agent import CanEcuInterceptorHandler
+from corpus_callosum import CorpusCallosum, TextGenerationClient
+from forensic_vault import ForensicVaultHandler
+from relay_controller import RelayControllerHandler
 
 def run_michael_ai_cycle():
     print("🛡️ Initializing Michael AI Public Space Protection & Safe Zone Guidance Cycle...")
@@ -72,21 +82,86 @@ def run_michael_ai_cycle():
     
     print("✅ Public space GBVF defense & victim safe-routing cycle completed successfully.")
 
+def query_water_meter() -> dict[str, str]:
+    return {
+        "status": "unavailable",
+        "message": "No municipal water-meter data provider is configured.",
+    }
+
+
+def scan_perimeter_camera(
+    zone: str = "North", *, source: str | os.PathLike[str] | int | None = None
+) -> dict[str, Any]:
+    selected_source = (
+        source if source is not None
+        else os.getenv("CAMERA_SOURCE") or os.getenv("CAMERA_RTSP_URL")
+    )
+    if selected_source is None or selected_source == "":
+        return {
+            "status": "unavailable",
+            "zone": zone,
+            "inference_status": "unavailable",
+            "threat_detected": None,
+            "gait_profile": "unavailable",
+            "message": "No local image/video source or camera device configured.",
+        }
+
+    source_text = str(selected_source)
+    if not source_text.isdecimal():
+        path = Path(source_text)
+        if not path.is_file():
+            return {
+                "status": "unavailable",
+                "zone": zone,
+                "inference_status": "unavailable",
+                "threat_detected": None,
+                "gait_profile": "unavailable",
+                "message": "Only existing local files and camera device indices are supported.",
+            }
+        source_text = str(path.resolve())
+
+    try:
+        from vision_agent import VisionAgent
+    except ModuleNotFoundError as error:
+        if error.name not in {"dotenv", "numpy"}:
+            raise
+        return {
+            "status": "unavailable",
+            "zone": zone,
+            "inference_status": "unavailable",
+            "threat_detected": None,
+            "gait_profile": "unavailable",
+            "message": f"Camera support requires the missing dependency: {error.name}.",
+        }
+
+    return VisionAgent().analyze_frame(source_text, zone=zone)
+
+
+def create_hub(llm_client: TextGenerationClient | None = None) -> CorpusCallosum:
+    hub = CorpusCallosum(llm_client=llm_client)
+    hub.register_tool("water_meter", query_water_meter)
+    hub.register_tool("perimeter_camera", scan_perimeter_camera)
+    hub.register_agent("yolo_vision", scan_perimeter_camera, include_in_pillars=False)
+    for tool, pillar, handler in (
+        ("forensic_vault", "forensic_vault", ForensicVaultHandler().handle),
+        ("relay_controller", "active_interception", RelayControllerHandler().handle),
+        ("can_interceptor", "can_ecu_interceptor", CanEcuInterceptorHandler().handle),
+    ):
+        hub.register_tool(tool, handler)
+        hub.register_agent(pillar, handler, include_in_pillars=False)
+    return hub
+
+
+def main(argv: list[str] | None = None) -> Any:
+    parser = argparse.ArgumentParser(description="Route a local Michael AI request.")
+    parser.add_argument("--all-nodes", action="store_true", help="Show agent status.")
+    parser.add_argument("prompt", nargs="*", help="Request to route locally.")
+    args = parser.parse_args(argv)
+    prompt = "agent status" if args.all_nodes else " ".join(args.prompt) or "agent status"
+    result = create_hub().route_intent(prompt)
+    print(json.dumps(result, indent=2))
+    return result
+
+
 if __name__ == "__main__":
-    run_michael_ai_cycle()
-
-
-# Added stubs for test compatibility
-def create_hub(*args, **kwargs):
-    pass
-
-def query_water_meter(*args, **kwargs):
-    pass
-
-def scan_perimeter_camera(*args, **kwargs):
-    pass
-
-
-
-def main(*args, **kwargs):
-    pass
+    main()

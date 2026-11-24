@@ -2,9 +2,14 @@ import sqlite3
 import datetime
 import requests
 
+if __package__:
+    from .edge_to_cloud_sync import _database_path, _event_id
+else:
+    from edge_to_cloud_sync import _database_path, _event_id
+
 class CorpusCallosumBridge:
-    def __init__(self, db_path='../michael_telemetry.db', cloud_url='http://localhost:8000/api/v1/telemetry/ingest'):
-        self.db_path = db_path
+    def __init__(self, db_path=None, cloud_url='http://localhost:8000/api/v1/telemetry/ingest'):
+        self.db_path = str(_database_path(db_path))
         self.cloud_url = cloud_url
         self.init_db()
 
@@ -25,7 +30,7 @@ class CorpusCallosumBridge:
         conn.close()
 
     def route_intent(self, node_id, domain, event_type, confidence):
-        timestamp = datetime.datetime.now().isoformat()
+        timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
         status = "ALERT" if confidence > 0.85 else "NORMAL"
         
         # 1. Log locally in SQLite (Edge Autonomous Store)
@@ -35,13 +40,23 @@ class CorpusCallosumBridge:
             INSERT OR REPLACE INTO telemetry_logs (timestamp, node_id, domain, event_type, confidence_score, status)
             VALUES (?, ?, ?, ?, ?, ?)
         ''', (timestamp, node_id, domain, event_type, confidence, status))
+        cursor.execute('''
+            SELECT timestamp, node_id, domain, event_type, confidence_score, status
+            FROM telemetry_logs WHERE timestamp = ?
+        ''', (timestamp,))
+        row = cursor.fetchone()
         conn.commit()
         conn.close()
+        if row is None:
+            raise RuntimeError("Recorded telemetry event could not be read back.")
         
         print(f"[{timestamp}] [CORPUS CALLOSUM] Edge Local Log: {node_id} | Domain: {domain} | Event: {event_type} | Status: {status}")
 
         # 2. Attempt real-time sync to Michael AI 1.1 Cloud Command Center
+        timestamp, node_id, domain, event_type, confidence, status = row
         payload = {
+            "event_id": _event_id(row),
+            "event_timestamp": timestamp,
             "node_id": node_id,
             "domain": domain,
             "event_type": event_type,

@@ -23,7 +23,27 @@ def test_create_hub_registers_available_tools():
         "can_ecu_interceptor",
     } <= hub.agent_handlers.keys()
     assert len(hub.active_agents) == 13
-    assert hub.llm_client is not None
+    assert hub.llm_client is None
+
+
+def test_create_hub_uses_explicit_client_only_for_unmatched_requests():
+    class FakeClient:
+        def __init__(self):
+            self.prompts = []
+
+        def generate(self, prompt):
+            self.prompts.append(prompt)
+            return {"status": "active", "response": "Local answer"}
+
+    client = FakeClient()
+    hub = create_hub(llm_client=client)
+    assert hub.route_intent("check water meter")["status"] == "unavailable"
+    assert client.prompts == []
+    assert hub.route_intent("explain the situation") == {
+        "status": "active",
+        "response": "Local answer",
+    }
+    assert client.prompts == ["explain the situation"]
 
 
 def test_water_meter_does_not_claim_placeholder_reading_is_live():
@@ -49,8 +69,25 @@ def test_camera_tool_reports_missing_stream_configuration(monkeypatch):
     assert result["inference_status"] == "unavailable"
     assert result["zone"] == "North"
     assert result["message"] == (
-        "No local image/video source or camera stream configured."
+        "No local image/video source or camera device configured."
     )
+
+
+def test_camera_reports_missing_vision_dependency(monkeypatch):
+    import builtins
+
+    original_import = builtins.__import__
+
+    def missing_vision_dependency(name, *args, **kwargs):
+        if name == "vision_agent":
+            raise ModuleNotFoundError("No module named 'dotenv'", name="dotenv")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", missing_vision_dependency)
+    result = scan_perimeter_camera(source=0)
+    assert result["status"] == "unavailable"
+    assert result["zone"] == "North"
+    assert "dotenv" in result["message"]
 
 
 def test_vision_agent_reports_processed_frame_without_claiming_inference(
@@ -79,28 +116,28 @@ def test_vision_agent_reports_processed_frame_without_claiming_inference(
     }
 
 
-def test_camera_stream_configuration_is_passed_to_camera_probe(monkeypatch):
+def test_camera_stream_configuration_does_not_open_network(monkeypatch):
     monkeypatch.delenv("CAMERA_SOURCE", raising=False)
     monkeypatch.setenv("CAMERA_RTSP_URL", "rtsp://camera.local:554/live")
-    class FakeCapture:
-        def isOpened(self):
-            return True
+    def unexpected_capture(_source):
+        raise AssertionError("Network sources must not be opened")
 
-        def read(self):
-            return True, np.full((480, 640, 3), 64, dtype="uint8")
-
-        def release(self):
-            pass
-
-    monkeypatch.setattr("vision_agent.cv2.VideoCapture", lambda _url: FakeCapture())
-
+    monkeypatch.setattr("vision_agent.cv2.VideoCapture", unexpected_capture)
     result = scan_perimeter_camera("South")
-    assert result["status"] == "frame_processed"
+    assert result["status"] == "unavailable"
     assert result["inference_status"] == "unavailable"
-    assert result["camera_status"] == "stream_captured"
-    assert result["resolution"] == "640x480"
-    assert result["frame_brightness"] == 64.0
     assert result["zone"] == "South"
+    assert "Only existing local files" in result["message"]
+
+
+def test_explicit_network_camera_source_does_not_open_network(monkeypatch):
+    def unexpected_capture(_source):
+        raise AssertionError("Network sources must not be opened")
+
+    monkeypatch.setattr("vision_agent.cv2.VideoCapture", unexpected_capture)
+    result = scan_perimeter_camera(source="https://camera.local/frame")
+    assert result["status"] == "unavailable"
+    assert result["zone"] == "North"
 
 
 def test_numeric_camera_source_uses_device_index(monkeypatch):
