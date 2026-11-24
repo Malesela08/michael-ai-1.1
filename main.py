@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,53 @@ from can_ecu_agent import CanEcuInterceptorHandler
 from corpus_callosum import CorpusCallosum, TextGenerationClient
 from forensic_vault import ForensicVaultHandler
 from relay_controller import RelayControllerHandler
+
+
+class LocalPerimeterScanner:
+    def __init__(
+        self,
+        frame_reader: Callable[[str], Any | None] | None = None,
+        detector: Callable[[Any], list[dict[str, Any]]] | None = None,
+    ) -> None:
+        self.frame_reader = frame_reader
+        self.detector = detector
+
+    def scan(self, zone: str = "North") -> dict[str, Any]:
+        if self.frame_reader is None:
+            return {"status": "unavailable", "zone": zone, "detections": []}
+
+        frame = self.frame_reader(zone)
+        if frame is None:
+            return {"status": "unavailable", "zone": zone, "detections": []}
+
+        if self.detector is None:
+            return {
+                "status": "frame_captured",
+                "zone": zone,
+                "detector": "unavailable",
+                "detections": [],
+            }
+
+        return {
+            "status": "active",
+            "zone": zone,
+            "detections": self.detector(frame),
+        }
+
+
+class LocalWaterMeterReader:
+    def __init__(
+        self, reader: Callable[[], dict[str, Any]] | None = None
+    ) -> None:
+        self.reader = reader
+
+    def read(self) -> dict[str, Any]:
+        if self.reader is None:
+            return {"status": "unavailable", "liters": None}
+        data = dict(self.reader())
+        data.setdefault("status", "ok")
+        return data
+
 
 def run_michael_ai_cycle():
     print("🛡️ Initializing Michael AI Public Space Protection & Safe Zone Guidance Cycle...")
@@ -82,16 +130,26 @@ def run_michael_ai_cycle():
     
     print("✅ Public space GBVF defense & victim safe-routing cycle completed successfully.")
 
-def query_water_meter() -> dict[str, str]:
-    return {
-        "status": "unavailable",
-        "message": "No municipal water-meter data provider is configured.",
-    }
+def query_water_meter(
+    reader: Callable[[], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    result = LocalWaterMeterReader(reader).read()
+    if reader is None:
+        result.pop("liters")
+        result["message"] = "No municipal water-meter data provider is configured."
+    return result
 
 
 def scan_perimeter_camera(
-    zone: str = "North", *, source: str | os.PathLike[str] | int | None = None
+    zone: str = "North",
+    *,
+    source: str | os.PathLike[str] | int | None = None,
+    frame_reader: Callable[[str], Any | None] | None = None,
+    detector: Callable[[Any], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
+    if frame_reader is not None or detector is not None:
+        return LocalPerimeterScanner(frame_reader, detector).scan(zone)
+
     selected_source = (
         source if source is not None
         else os.getenv("CAMERA_SOURCE") or os.getenv("CAMERA_RTSP_URL")

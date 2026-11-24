@@ -1,12 +1,28 @@
-# Protection Order Proximity, Public Space & Autonomous Safe Zone Guidance Engine for Michael AI
-# "Facial Recognition, Distance Tracking, SAPS/GBVF Multi-Agency Dispatch & Victim Safe Routing"
+# Protection Order Proximity, Public Space & Safe Zone Guidance Engine for Michael AI
+# Multi-agency dispatch is simulation-only unless explicitly configured.
 
+import logging
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime
 
+
+logger = logging.getLogger(__name__)
+
+
 class ProtectionOrderMonitor:
-    def __init__(self, db_path="michael_telemetry.db"):
+    def __init__(
+        self,
+        db_path="michael_telemetry.db",
+        *,
+        live_dispatch_enabled: bool = False,
+        dispatch_connector_verified: bool = False,
+        dispatch_connector: Callable[[str, dict[str, str]], object] | None = None,
+    ):
         self.db_path = db_path
+        self.live_dispatch_enabled = live_dispatch_enabled
+        self.dispatch_connector_verified = dispatch_connector_verified
+        self.dispatch_connector = dispatch_connector
         self._init_db()
 
     def _init_db(self):
@@ -84,6 +100,8 @@ class ProtectionOrderMonitor:
             print(f"⚠️ Evaluation Error: {e}")
 
         safe_zone_suggestion = None
+        dispatch_mode = "not_applicable"
+        dispatch_status = "not_required"
 
         if matched:
             if current_distance_km <= allowed_min_dist:
@@ -91,8 +109,12 @@ class ProtectionOrderMonitor:
                 threat_level = "CRITICAL"
                 action = "DISPATCH_SAPS_AND_GBVF_ORGANIZATIONS_AND_ROUTE_VICTIM"
                 
-                # Multi-agency emergency telemetry burst
                 dispatches = self._dispatch_multi_agency_alert(order_num, restrained_party, location_name, gps_coords, current_distance_km)
+                dispatch_mode = dispatches[0]["mode"]
+                statuses = {dispatch["status"] for dispatch in dispatches}
+                dispatch_status = (
+                    statuses.pop() if len(statuses) == 1 else "partial"
+                )
                 
                 # Calculate safest destination for victim
                 safe_zone_suggestion = self.recommend_safe_zone(location_name)
@@ -122,6 +144,8 @@ class ProtectionOrderMonitor:
             "threat_level": threat_level,
             "action": action,
             "dispatches": dispatches,
+            "dispatch_mode": dispatch_mode,
+            "dispatch_status": dispatch_status,
             "safe_zone": safe_zone_suggestion,
             "message": msg
         }
@@ -131,13 +155,63 @@ class ProtectionOrderMonitor:
         saps_payload = f"SAPS_EMERGENCY|ORDER:{order_id}|RESTRAINED:{restrained_party}|LOC:{location}|GPS:{gps}|DIST:{dist_km:.1f}km|TS:{timestamp}"
         gbvf_org_payload = f"GBVF_SUPPORT_ALERT|ORDER:{order_id}|LOC:{location}|GPS:{gps}|VICTIM_ASSIST_REQUIRED|TS:{timestamp}"
 
-        print(f"🚓 [SAPS DISPATCH] Transmitting priority law enforcement alert: {saps_payload}")
-        print(f"🎗️ [GBVF ORG DISPATCH] Transmitting support crisis payload: {gbvf_org_payload}")
-
-        return [
-            {"agency": "SAPS_NATIONAL_DISPATCH", "status": "TRANSMITTED_VIA_RF_BURST"},
-            {"agency": "GBVF_COMMAND_CENTRE_AND_SHELTERS", "status": "TRANSMITTED_ENCRYPTED"}
+        alerts = [
+            ("SAPS_NATIONAL_DISPATCH", saps_payload),
+            ("GBVF_COMMAND_CENTRE_AND_SHELTERS", gbvf_org_payload),
         ]
+
+        if self.live_dispatch_enabled is not True:
+            return [
+                {"agency": agency, "status": "simulated", "mode": "dry_run"}
+                for agency, _payload in alerts
+            ]
+
+        if self.dispatch_connector is None:
+            return [
+                {
+                    "agency": agency,
+                    "status": "blocked",
+                    "mode": "blocked",
+                    "message": "Live dispatch is enabled but no connector is configured.",
+                }
+                for agency, _payload in alerts
+            ]
+
+        if self.dispatch_connector_verified is not True:
+            return [
+                {
+                    "agency": agency,
+                    "status": "blocked",
+                    "mode": "blocked",
+                    "message": "Live dispatch connector has not been verified.",
+                }
+                for agency, _payload in alerts
+            ]
+
+        dispatches = []
+        for agency, payload in alerts:
+            try:
+                self.dispatch_connector(agency, {"payload": payload})
+            except Exception as error:
+                logger.exception("Configured dispatch connector failed for %s.", agency)
+                dispatches.append(
+                    {
+                        "agency": agency,
+                        "status": "connector_error",
+                        "mode": "live",
+                        "message": str(error),
+                    }
+                )
+            else:
+                dispatches.append(
+                    {
+                        "agency": agency,
+                        "status": "connector_invoked",
+                        "mode": "live",
+                    }
+                )
+        return dispatches
+
 
 def evaluate_public_protection_order(detected_face_id: str, location_name: str, gps_coords: str, current_distance_km: float) -> dict:
     monitor = ProtectionOrderMonitor()

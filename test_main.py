@@ -4,7 +4,14 @@ import numpy as np
 import pytest
 
 import vision_agent
-from main import create_hub, main, query_water_meter, scan_perimeter_camera
+from main import (
+    LocalPerimeterScanner,
+    LocalWaterMeterReader,
+    create_hub,
+    main,
+    query_water_meter,
+    scan_perimeter_camera,
+)
 from vision_agent import VisionAgent
 
 
@@ -70,6 +77,61 @@ def test_water_meter_does_not_claim_placeholder_reading_is_live():
         "status": "unavailable",
         "message": "No municipal water-meter data provider is configured.",
     }
+
+
+def test_local_water_reader_uses_only_explicit_reader():
+    assert LocalWaterMeterReader().read() == {
+        "status": "unavailable",
+        "liters": None,
+    }
+    assert query_water_meter(lambda: {"liters": 12.5}) == {
+        "liters": 12.5,
+        "status": "ok",
+    }
+
+
+def test_local_perimeter_scanner_reports_missing_reader_or_detector():
+    assert LocalPerimeterScanner().scan() == {
+        "status": "unavailable",
+        "zone": "North",
+        "detections": [],
+    }
+    assert LocalPerimeterScanner(lambda _zone: None).scan("South") == {
+        "status": "unavailable",
+        "zone": "South",
+        "detections": [],
+    }
+    assert LocalPerimeterScanner(lambda _zone: object()).scan("West") == {
+        "status": "frame_captured",
+        "zone": "West",
+        "detector": "unavailable",
+        "detections": [],
+    }
+
+
+def test_local_perimeter_scanner_calls_explicit_local_reader_and_detector():
+    calls = []
+
+    def frame_reader(zone):
+        calls.append(("reader", zone))
+        return "local frame"
+
+    def detector(frame):
+        calls.append(("detector", frame))
+        return [{"label": "person", "confidence": 0.8}]
+
+    result = scan_perimeter_camera(
+        "East",
+        frame_reader=frame_reader,
+        detector=detector,
+    )
+
+    assert result == {
+        "status": "active",
+        "zone": "East",
+        "detections": [{"label": "person", "confidence": 0.8}],
+    }
+    assert calls == [("reader", "East"), ("detector", "local frame")]
 
 
 def test_hub_can_route_does_not_claim_live_vehicle_telemetry():
