@@ -1,7 +1,26 @@
-import numpy as np
+from types import SimpleNamespace
 
+import numpy as np
+import pytest
+
+import vision_agent
 from main import create_hub, main, query_water_meter, scan_perimeter_camera
 from vision_agent import VisionAgent
+
+
+@pytest.fixture(autouse=True)
+def provide_cv2_stub_when_unavailable(monkeypatch):
+    if vision_agent.cv2 is None:
+        monkeypatch.setattr(
+            vision_agent,
+            "cv2",
+            SimpleNamespace(
+                COLOR_BGR2GRAY=0,
+                imread=lambda _path: None,
+                VideoCapture=lambda _source: None,
+                cvtColor=lambda frame, _conversion: frame,
+            ),
+        )
 
 
 def test_create_hub_registers_available_tools():
