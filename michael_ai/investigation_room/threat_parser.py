@@ -263,7 +263,7 @@ class ThreatBulletinParser:
         area = None
         hotspot = None
 
-        # Try to find province name
+        # Try to find province name first
         if not province:
             provinces = [
                 "Gauteng", "Western Cape", "KwaZulu-Natal", "Eastern Cape",
@@ -274,12 +274,24 @@ class ThreatBulletinParser:
                     province = prov
                     break
 
-        # Default to Gauteng if not found
+        # If no province found, try to find city and infer province from it
+        if not province:
+            for prov, hotspots in self.PROVINCIAL_HOTSPOTS.items():
+                for hotspot_name in hotspots:
+                    if re.search(rf"\b{hotspot_name}\b", text, re.IGNORECASE):
+                        province = prov
+                        city = hotspot_name
+                        hotspot = hotspot_name
+                        break
+                if province:
+                    break
+
+        # Default to Gauteng if still not found
         if not province:
             province = "Gauteng"
 
-        # Try to find city/hotspot
-        if province in self.PROVINCIAL_HOTSPOTS:
+        # Try to find city/hotspot if not already found
+        if not city and province in self.PROVINCIAL_HOTSPOTS:
             for hotspot_name in self.PROVINCIAL_HOTSPOTS[province]:
                 if re.search(rf"\b{hotspot_name}\b", text, re.IGNORECASE):
                     city = hotspot_name
@@ -328,7 +340,8 @@ class ThreatBulletinParser:
     def _extract_incident_count(self, text: str) -> int:
         """Extract number of incidents mentioned."""
         # Look for patterns like "X incidents", "X reports", etc.
-        match = re.search(r"\b(\d+)\s*(incident|report|occurrence|case|attack)", text)
+        # Match: number (space) keyword (with optional plural 's')
+        match = re.search(r"\b(\d+)\s*(incidents?|reports?|occurrences?|cases?|attacks?|hijacks?|robberies?|thefts?|assaults?)", text, re.IGNORECASE)
         if match:
             try:
                 return int(match.group(1))
