@@ -1,5 +1,9 @@
 from orchestrator import query_lamla
 from corpus_callosum import CorpusCallosum
+from michael_ai.frontal_lobe import (
+    FrontalLobeDecision,
+    PolicyAction,
+)
 
 
 def test_orchestrator_routes_perimeter_request(monkeypatch):
@@ -137,30 +141,29 @@ def test_forensic_request_routes_context_payload_to_registered_vault():
     assert received["payload"] == {"event": "alarm"}
 
 
-def test_relay_request_uses_registered_handler_in_simulation_only():
+def test_relay_action_requires_human_approval_before_handler_dispatch():
     bridge = CorpusCallosum()
-    bridge.register_tool(
-        "relay_controller",
-        lambda action: {
-            "status": "simulation_only",
-            "action": action,
-            "hardware_actuated": False,
-        },
-    )
+    dispatched = []
+    bridge.register_tool("relay_controller", lambda action: dispatched.append(action))
 
     result = bridge.route_intent(
         "Trigger perimeter siren",
         context={"action": "perimeter_siren"},
     )
-    assert result == {
-        "status": "simulation_only",
-        "action": "perimeter_siren",
-        "hardware_actuated": False,
-    }
+    assert result["status"] == "hitl_required"
+    assert result["action"] == "require_hitl"
+    assert result["target"] == "relay_controller"
+    assert result["requires_hitl"] is True
+    assert result["trace_id"]
+    assert dispatched == []
 
 
-def test_relay_trigger_prompt_selects_matching_simulated_relay():
-    bridge = CorpusCallosum()
+def test_relay_trigger_prompt_dispatches_after_human_approval():
+    class Approver:
+        def approve(self, decision, context):
+            return context.get("hitl_approved") is True
+
+    bridge = CorpusCallosum(hitl_approver=Approver())
     received = {}
 
     def handle_relay(*, action):
@@ -169,10 +172,144 @@ def test_relay_trigger_prompt_selects_matching_simulated_relay():
 
     bridge.register_tool("relay_controller", handle_relay)
 
-    result = bridge.route_intent("Trigger perimeter siren")
+    result = bridge.route_intent(
+        "Trigger perimeter siren",
+        context={"hitl_approved": True, "trace_id": "approved-trace"},
+    )
 
     assert received["action"] == "perimeter_siren"
     assert result == {
         "status": "simulation_only",
         "action": "perimeter_siren",
     }
+
+
+def test_structured_route_dispatches_allowed_request_and_records_telemetry():
+    class Policy:
+        def evaluate(self, request):
+            return FrontalLobeDecision(
+                action=PolicyAction.ALLOW,
+                intent=request["intent"],
+                target="weather",
+                trace_id="trace-allowed",
+            )
+
+    class Recorder:
+        def __init__(self):
+            self.events = []
+
+        def record(self, event, payload):
+            self.events.append((event, payload))
+
+    recorder = Recorder()
+    received = []
+    bridge = CorpusCallosum(
+        frontal_lobe=Policy(),
+        handlers={"Read weather": lambda request: received.append(request) or {
+            "status": "ok"
+        }},
+        telemetry=recorder,
+    )
+    request = {"intent": "Read weather", "context": {"zone": "north"}}
+
+    result = bridge.route(request)
+    assert result == {
+        "status": "ok",
+        "trace_id": "trace-allowed",
+        "data": {"status": "ok"},
+    }
+    assert received[0]["intent"] == "Read weather"
+    assert received[0]["zone"] == "north"
+    assert received[0]["trace_id"]
+    assert [event for event, _ in recorder.events] == [
+        "policy.evaluated",
+        "handler.completed",
+    ]
+
+
+def test_structured_route_waits_for_hitl_and_does_not_dispatch_by_default():
+    class Policy:
+        def evaluate(self, request):
+            return FrontalLobeDecision(
+                action=PolicyAction.REQUIRE_HITL,
+                intent=request["intent"],
+                target="relay",
+                requires_hitl=True,
+                hitl_prompt="Approve relay action?",
+                trace_id="trace-hitl",
+            )
+
+    dispatched = []
+    bridge = CorpusCallosum(
+        frontal_lobe=Policy(),
+        handlers={"Open gate": lambda request: dispatched.append(request) or {}},
+    )
+
+    result = bridge.route({"intent": "Open gate"})
+
+    assert result["status"] == "denied"
+    assert dispatched == []
+
+
+def test_structured_route_dispatches_after_approver_accepts():
+    decision = FrontalLobeDecision(
+        action=PolicyAction.REQUIRE_HITL,
+        intent="Open gate",
+        target="relay",
+        requires_hitl=True,
+        trace_id="trace-approved",
+    )
+
+    class Policy:
+        def evaluate(self, request):
+            return decision
+
+    class Approver:
+        def approve(self, received_decision, context):
+            assert received_decision is decision
+            assert context["operator"] == "local"
+            assert context["intent"] == "Open gate"
+            assert "trace_id" in context
+            return True
+
+    bridge = CorpusCallosum(
+        frontal_lobe=Policy(),
+        handlers={"Open gate": lambda request: {"status": "simulation_only"}},
+        hitl_approver=Approver(),
+    )
+
+    result = bridge.route(
+        {"intent": "Open gate", "context": {"operator": "local"}}
+    )
+
+    assert result == {
+        "status": "ok",
+        "trace_id": "trace-approved",
+        "data": {"status": "simulation_only"},
+    }
+
+
+def test_structured_route_never_dispatches_denied_request():
+    class Policy:
+        def evaluate(self, request):
+            return FrontalLobeDecision(
+                action=PolicyAction.DENY,
+                intent=request["intent"],
+                target="relay",
+                reason="Policy denied this action.",
+                trace_id="trace-denied",
+            )
+
+    dispatched = []
+    bridge = CorpusCallosum(
+        frontal_lobe=Policy(),
+        handlers={
+            "Disable safety interlock": lambda request: dispatched.append(request)
+            or {}
+        },
+    )
+
+    result = bridge.route({"intent": "Disable safety interlock"})
+
+    assert result["status"] == "denied"
+    assert dispatched == []

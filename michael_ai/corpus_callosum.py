@@ -2,6 +2,10 @@ import sqlite3
 import datetime
 from contextlib import closing
 
+from corpus_callosum import CorpusCallosum
+
+from .hub import create_hub
+
 if __package__:
     from .edge_to_cloud_sync import _database_path, _event_id
 else:
@@ -82,3 +86,6 @@ class CorpusCallosumBridge:
 if __name__ == "__main__":
     bridge = CorpusCallosumBridge()
     bridge.route_intent("EDGE_NODE_01", "Property_AI", "Perimeter_Breach", 0.92)
+
+
+__all__ = ["CorpusCallosum", "CorpusCallosumBridge", "create_hub"]

@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -13,6 +14,14 @@ from main import (
     scan_perimeter_camera,
 )
 from vision_agent import VisionAgent
+from michael_ai.investigation_room.telemetry import (
+    AnalyzerTelemetryBridge,
+    InvestigationRoomTelemetry,
+)
+from michael_ai.hub import create_hub as create_composed_hub
+from michael_ai.investigation_room.frontal_lobe import PolicyAction
+from michael_ai.investigation_room.frontal_lobe import FrontalLobe
+from michael_ai.investigation_room.telemetry import AnalyzerTelemetryBridge
 
 
 @pytest.fixture(autouse=True)
@@ -70,6 +79,187 @@ def test_create_hub_uses_explicit_client_only_for_unmatched_requests():
         "response": "Local answer",
     }
     assert client.prompts == ["explain the situation"]
+
+
+def test_create_hub_structured_route_uses_hitl_and_telemetry():
+    approver = MagicMock(side_effect=[False, True])
+    hub = create_hub({"environment": "test"}, approver=approver)
+    action = {
+        "intent": "relay.execute",
+        "context": {"action": "perimeter_siren"},
+    }
+
+    blocked = hub.route(action)
+
+    assert blocked["status"] == "denied"
+    assert hub.telemetry.events[-1]["event"] == "hitl.rejected"
+
+    approved = hub.route(
+        {
+            **action,
+            "context": {
+                **action["context"],
+                "hitl_approved": True,
+                "trace_id": "hub-approved",
+            },
+        }
+    )
+
+    assert approved["status"] == "ok"
+    assert approved["data"]["hardware_actuated"] is False
+    assert approved["data"]["action"] == "perimeter_siren"
+    assert approver.call_count == 2
+    assert [event["event"] for event in hub.telemetry.events[-3:]] == [
+        "policy.evaluated",
+        "hitl.approved",
+        "handler.completed",
+    ]
+
+
+def test_legacy_relay_route_requires_trusted_approver():
+    request_context = {"action": "perimeter_siren", "hitl_approved": True}
+    blocked = create_hub().route_intent("Trigger perimeter siren", request_context)
+    assert blocked["status"] == "hitl_required"
+
+    approver = MagicMock(return_value=True)
+    hub = create_hub(approver=approver)
+    result = hub.route_intent("Trigger perimeter siren", {"action": "perimeter_siren"})
+    assert result["action"] == "perimeter_siren"
+    assert result["hardware_actuated"] is False
+    approver.assert_called_once()
+    assert [event["event"] for event in hub.telemetry.events].count("hitl.approved") == 1
+
+
+def test_create_hub_structured_route_dispatches_read_only_target():
+    hub = create_hub()
+
+    result = hub.route(
+        {
+            "intent": "water_meter.read",
+            "context": {},
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["status"] == "unavailable"
+    assert (
+        result["data"]["message"]
+        == "No municipal water-meter data provider is configured."
+    )
+
+
+def test_investigation_room_telemetry_records_flat_timestamped_event():
+    room = MagicMock()
+    telemetry = InvestigationRoomTelemetry(room)
+
+    telemetry.record("policy.evaluated", {"trace_id": "tr-500", "action": "allow"})
+
+    entry = telemetry.events[0]
+    assert entry["event"] == "policy.evaluated"
+    assert entry["trace_id"] == "tr-500"
+    assert entry["action"] == "allow"
+    assert entry["timestamp"].endswith("+00:00")
+    room.log_event.assert_called_once_with(entry)
+
+
+def test_investigation_room_telemetry_supports_record_telemetry_callback():
+    class Room:
+        def __init__(self):
+            self.events = []
+
+        def record_telemetry(self, event, entry):
+            self.events.append((event, entry))
+
+    room = Room()
+    telemetry = InvestigationRoomTelemetry(room)
+
+    telemetry.record("handler.completed", {"status": "ok"})
+
+    assert room.events == [("handler.completed", telemetry.events[0])]
+
+
+def test_analyzer_telemetry_bridge_forwards_events_and_risk_context():
+    analyzer = MagicMock()
+    analyzer.get_risk_summary.return_value = {"risk_level": "high"}
+    telemetry = AnalyzerTelemetryBridge(analyzer)
+
+    telemetry.record("policy.evaluated", {"trace_id": "trace-analyzer"})
+
+    entry = {"event": "policy.evaluated", "trace_id": "trace-analyzer"}
+    assert telemetry.events == [entry]
+    analyzer.ingest_event.assert_called_once_with(entry)
+    assert telemetry.risk_context("vehicle") == {"risk_level": "high"}
+    analyzer.get_risk_summary.assert_called_once_with(target="vehicle")
+
+
+def test_frontal_lobe_requires_hitl_for_analyzer_elevated_engine_kill():
+    analyzer = MagicMock()
+    analyzer.get_risk_summary.return_value = {"elevated_risk": True}
+    frontal_lobe = FrontalLobe(
+        analyzer_bridge=AnalyzerTelemetryBridge(analyzer)
+    )
+
+    decision = frontal_lobe.evaluate(
+        {
+            "intent": "vehicle.engine_kill",
+            "target": "can_bus",
+            "trace_id": "trace-risk",
+        }
+    )
+
+    assert decision.action == PolicyAction.REQUIRE_HITL
+    assert decision.target == "can_bus"
+    assert decision.reason == "analyzer_elevated_risk"
+    assert decision.risk_level == "high"
+    assert decision.trace_id == "trace-risk"
+    assert decision.requires_hitl is True
+    analyzer.get_risk_summary.assert_called_once_with(target="can_bus")
+
+
+def test_composed_hub_correlates_allow_trace(monkeypatch):
+    trace_id = "trace-composed-allow"
+    handler = MagicMock(return_value={"camera_count": 2})
+    telemetry = InvestigationRoomTelemetry()
+    decision = SimpleNamespace(
+        action=PolicyAction.ALLOW,
+        intent="system.inspect",
+        target="sensors",
+        trace_id=trace_id,
+        risk_level="low",
+        reason="",
+        requires_hitl=False,
+    )
+
+    monkeypatch.setattr(
+        "michael_ai.hub.FrontalLobe",
+        lambda config=None, analyzer_bridge=None: MagicMock(
+            evaluate=MagicMock(return_value=decision)
+        ),
+    )
+    monkeypatch.setattr(
+        "michael_ai.hub.build_handlers",
+        lambda telemetry=None: {"system.inspect": handler},
+    )
+    monkeypatch.setattr(
+        "michael_ai.hub.build_analyzer",
+        lambda config=None: MagicMock(),
+    )
+    monkeypatch.setattr(
+        "michael_ai.hub.AnalyzerTelemetryBridge",
+        lambda analyzer: telemetry,
+    )
+
+    result = create_composed_hub().route(
+        {"intent": "system.inspect", "trace_id": trace_id, "source": "local"}
+    )
+
+    assert result["status"] == "ok"
+    assert result["trace_id"] == trace_id
+    assert [entry["event"] for entry in telemetry.events] == [
+        "policy.evaluated",
+        "handler.completed",
+    ]
+    assert all(entry["trace_id"] == trace_id for entry in telemetry.events)
 
 
 def test_water_meter_does_not_claim_placeholder_reading_is_live():

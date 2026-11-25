@@ -1,18 +1,53 @@
 import re
 from collections.abc import Callable
 from typing import Any, Protocol
+from uuid import uuid4
+
+from michael_ai.investigation_room.frontal_lobe import (
+    FrontalLobe,
+    FrontalLobeDecision,
+    PolicyAction,
+)
 
 from requests.exceptions import RequestException
+
+
+HandlerFn = Callable[[dict[str, Any]], dict[str, Any]]
 
 
 class TextGenerationClient(Protocol):
     def generate(self, prompt: str) -> dict[str, Any]: ...
 
 
+class FrontalLobePolicy(Protocol):
+    def evaluate(self, request: dict[str, Any]) -> FrontalLobeDecision: ...
+
+
+class TelemetryRecorder(Protocol):
+    def record(self, event: str, payload: dict[str, Any]) -> None: ...
+
+
+class HitlApprover(Protocol):
+    def approve(
+        self, decision: FrontalLobeDecision, context: dict[str, Any]
+    ) -> bool: ...
+
+
 class CorpusCallosum:
     """Central decision engine and registry for Michael AI tools and agents."""
 
-    def __init__(self, llm_client: TextGenerationClient | None = None) -> None:
+    def __init__(
+        self,
+        frontal_lobe: FrontalLobePolicy | None = None,
+        handlers: dict[str, HandlerFn] | None = None,
+        telemetry: TelemetryRecorder | None = None,
+        hitl_approver: HitlApprover | None = None,
+        llm_client: TextGenerationClient | None = None,
+    ) -> None:
+        self.frontal_lobe = frontal_lobe or FrontalLobe()
+        self.handlers = handlers or {}
+        self.telemetry = telemetry
+        self.hitl_approver = hitl_approver
         self.llm_client = llm_client
         self.registered_tools: dict[str, Callable[..., Any]] = {}
         self.active_agents: dict[str, dict[str, Any]] = {}
@@ -119,11 +154,97 @@ class CorpusCallosum:
                 ),
             }
 
+    def route(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Evaluate and dispatch a structured request through the policy gate."""
+        trace_id = str(request.get("trace_id") or uuid4())
+        intent = str(request.get("intent") or "")
+        raw_context = request.get("context", {})
+        if raw_context is None:
+            raw_context = {}
+        if not isinstance(raw_context, dict):
+            return {
+                "status": "error",
+                "trace_id": trace_id,
+                "reason": "invalid_context",
+            }
+        context = {**request, **raw_context, "trace_id": trace_id}
+        context.pop("context", None)
+
+        decision: FrontalLobeDecision = self.frontal_lobe.evaluate(context)
+        effective_trace = decision.trace_id or trace_id
+        effective_intent = decision.intent or intent
+        base_payload = {
+            "trace_id": effective_trace,
+            "intent": effective_intent,
+            "target": decision.target,
+            "risk_level": decision.risk_level,
+            "reason": decision.reason,
+        }
+        self._record(
+            "policy.evaluated",
+            {**base_payload, "action": decision.action.value},
+        )
+
+        if decision.action == PolicyAction.DENY:
+            self._record("policy.denied", base_payload)
+            return {
+                "status": "denied",
+                "trace_id": effective_trace,
+                "reason": decision.reason or "policy_denied",
+            }
+
+        if decision.action == PolicyAction.REQUIRE_HITL:
+            approved = (
+                self.hitl_approver is not None
+                and self.hitl_approver.approve(decision, context)
+            )
+            if not approved:
+                self._record("hitl.rejected", base_payload)
+                return {
+                    "status": "denied",
+                    "trace_id": effective_trace,
+                    "reason": decision.reason or "hitl_rejected",
+                }
+            self._record("hitl.approved", base_payload)
+
+        handler = self.handlers.get(effective_intent)
+        if handler is None:
+            self._record("handler.missing", base_payload)
+            return {
+                "status": "error",
+                "trace_id": effective_trace,
+                "reason": f"missing_handler:{effective_intent}",
+            }
+
+        output = handler(context)
+        self._record("handler.completed", {**base_payload, "status": "ok"})
+        return {
+            "status": "ok",
+            "trace_id": effective_trace,
+            "data": output,
+        }
+
     def route_intent(
         self, prompt: str, context: dict[str, Any] | None = None
     ) -> Any:
         """Route recognized edge requests to registered local tools."""
         prompt_lower = prompt.lower().strip()
+        decision = self.frontal_lobe.evaluate(prompt, context)
+        self._record(
+            "frontal_lobe.decision",
+            {
+                "action": decision.action.value,
+                "intent": decision.intent,
+                "target": decision.target,
+                "trace_id": decision.trace_id,
+            },
+        )
+        if decision.action == PolicyAction.REQUIRE_HITL and not self._approve(
+            decision, context or {}
+        ):
+            return self._policy_response(decision)
+        if decision.action == PolicyAction.DENY:
+            return self._policy_response(decision)
 
         if "water" in prompt_lower and "meter" in prompt_lower:
             if "water_meter" in self.registered_tools:
@@ -237,4 +358,60 @@ class CorpusCallosum:
         return {
             "status": "error",
             "message": "No matching route or active agent handler available.",
+        }
+
+    @staticmethod
+    def _policy_response(decision: FrontalLobeDecision) -> dict[str, Any]:
+        if decision.action == PolicyAction.REQUIRE_HITL:
+            status = "hitl_required"
+        elif decision.action == PolicyAction.DENY:
+            status = "denied"
+        else:
+            raise ValueError(f"Unexpected blocked policy action: {decision.action}")
+
+        return {
+            "status": status,
+            "action": decision.action.value,
+            "target": decision.target,
+            "reason": decision.reason,
+            "risk_level": decision.risk_level,
+            "trace_id": decision.trace_id,
+            "requires_hitl": decision.requires_hitl,
+            "hitl_prompt": decision.hitl_prompt,
+        }
+
+    def _record(self, event: str, payload: dict[str, Any]) -> None:
+        if self.telemetry is not None:
+            self.telemetry.record(event, payload)
+
+    def _approve(
+        self, decision: FrontalLobeDecision, context: dict[str, Any]
+    ) -> bool:
+        approved = (
+            self.hitl_approver.approve(decision, context)
+            if self.hitl_approver is not None
+            else False
+        )
+        self._record(
+            "hitl.approved" if approved else "hitl.rejected",
+            {
+                "approved": approved,
+                "target": decision.target,
+                "trace_id": decision.trace_id,
+            },
+        )
+        return approved
+
+    @staticmethod
+    def _denied_response(
+        decision: FrontalLobeDecision, reason: str | None = None
+    ) -> dict[str, Any]:
+        return {
+            "status": "denied",
+            "action": "deny",
+            "target": decision.target,
+            "reason": reason or decision.reason or "Request denied by policy.",
+            "risk_level": decision.risk_level,
+            "trace_id": decision.trace_id,
+            "requires_hitl": decision.requires_hitl,
         }

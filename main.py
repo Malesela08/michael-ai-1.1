@@ -16,6 +16,11 @@ from agents.database_logger import MichaelTelemetryDB
 from can_ecu_agent import CanEcuInterceptorHandler
 from corpus_callosum import CorpusCallosum, TextGenerationClient
 from forensic_vault import ForensicVaultHandler
+from michael_ai.hub_services import (
+    build_handlers,
+)
+from michael_ai.hub import create_hub as assemble_hub
+from michael_ai.investigation_room.frontal_lobe import FrontalLobeDecision
 from relay_controller import RelayControllerHandler
 
 
@@ -195,15 +200,45 @@ def scan_perimeter_camera(
     return VisionAgent().analyze_frame(source_text, zone=zone)
 
 
-def create_hub(llm_client: TextGenerationClient | None = None) -> CorpusCallosum:
-    hub = CorpusCallosum(llm_client=llm_client)
+def create_hub(
+    config: dict[str, Any] | None = None,
+    llm_client: TextGenerationClient | None = None,
+    *,
+    approver: Callable[[FrontalLobeDecision], bool] | None = None,
+) -> CorpusCallosum:
+    hub = assemble_hub(config, approver=approver)
+    telemetry = hub.telemetry
+    forensic_vault = ForensicVaultHandler().handle
+    relay_controller = RelayControllerHandler().handle
+    can_interceptor = CanEcuInterceptorHandler().handle
+    handlers = build_handlers(
+        telemetry=telemetry,
+        water_meter_handler=lambda _request: query_water_meter(),
+        perimeter_handler=lambda request: scan_perimeter_camera(
+            request.get("context", {}).get("zone", "North"),
+            source=request.get("context", {}).get("source"),
+        ),
+        forensic_handler=lambda request: forensic_vault(
+            payload=request.get("context", {}).get(
+                "payload", {"intent": request["intent"]}
+            )
+        ),
+        relay_handler=lambda request: relay_controller(
+            action=request.get("action", "status")
+        ),
+        can_handler=lambda request: can_interceptor(
+            command=request.get("context", {}).get("command", "read_telemetry")
+        ),
+    )
+    hub.handlers.update(handlers)
+    hub.llm_client = llm_client
     hub.register_tool("water_meter", query_water_meter)
     hub.register_tool("perimeter_camera", scan_perimeter_camera)
     hub.register_agent("yolo_vision", scan_perimeter_camera, include_in_pillars=False)
     for tool, pillar, handler in (
-        ("forensic_vault", "forensic_vault", ForensicVaultHandler().handle),
-        ("relay_controller", "active_interception", RelayControllerHandler().handle),
-        ("can_interceptor", "can_ecu_interceptor", CanEcuInterceptorHandler().handle),
+        ("forensic_vault", "forensic_vault", forensic_vault),
+        ("relay_controller", "active_interception", relay_controller),
+        ("can_interceptor", "can_ecu_interceptor", can_interceptor),
     ):
         hub.register_tool(tool, handler)
         hub.register_agent(pillar, handler, include_in_pillars=False)
