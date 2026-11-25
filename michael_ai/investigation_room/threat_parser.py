@@ -205,6 +205,12 @@ class ThreatBulletinParser:
         # Extract incident count
         incident_count = self._extract_incident_count(text_lower)
         
+        # Boost confidence if severity is CRITICAL and has strong indicators
+        if severity == ThreatSeverity.CRITICAL and confidence < 0.5:
+            # Check for strong severity markers
+            if any(re.search(pattern, text_lower) for pattern in [r"\bcritical", r"\bactive.{0,10}incident", r"\burgen"]):
+                confidence = max(confidence, 0.6)  # Minimum 60% if CRITICAL with markers
+        
         # Create bulletin
         bulletin = ThreatBulletin(
             bulletin_id=f"tb-{uuid4().hex[:12]}",
@@ -339,9 +345,9 @@ class ThreatBulletinParser:
 
     def _extract_incident_count(self, text: str) -> int:
         """Extract number of incidents mentioned."""
-        # Look for patterns like "X incidents", "X reports", etc.
-        # Match: number (space) keyword (with optional plural 's')
-        match = re.search(r"\b(\d+)\s*(incidents?|reports?|occurrences?|cases?|attacks?|hijacks?|robberies?|thefts?|assaults?)", text, re.IGNORECASE)
+        # Look for patterns like "X incidents", "X reports", "X hijackings", etc.
+        # Allow optional words between number and keyword (e.g., "7 vehicle hijackings")
+        match = re.search(r"\b(\d+)\s+(?:\w+\s+)*(incidents?|reports?|occurrences?|cases?|attacks?|hijacks?|robberies?|thefts?|assaults?|hijackings?)", text, re.IGNORECASE)
         if match:
             try:
                 return int(match.group(1))
