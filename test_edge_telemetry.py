@@ -10,8 +10,16 @@ from michael_ai.corpus_callosum import CorpusCallosumBridge
 
 
 class FakeResponse:
-    def __init__(self, status_code=200):
+    def __init__(self, status_code=200, payload=None):
         self.status_code = status_code
+        self.payload = payload
+
+    def json(self):
+        return {
+            "status": "success",
+            "message_id": self.payload["event_id"],
+            "room_receipt_id": "receipt-1",
+        }
 
 
 def test_sync_reuses_stable_id_and_original_timestamp(monkeypatch, tmp_path):
@@ -40,7 +48,7 @@ def test_sync_reuses_stable_id_and_original_timestamp(monkeypatch, tmp_path):
         edge_to_cloud_sync.requests,
         "post",
         lambda url, *, json, timeout: (
-            requests.append((url, json, timeout)) or FakeResponse()
+            requests.append((url, json, timeout)) or FakeResponse(payload=json)
         ),
     )
 
@@ -107,7 +115,7 @@ def test_live_event_and_replay_use_same_id_and_utc_timestamp(monkeypatch, tmp_pa
 
     def fake_post(url, *, json, timeout):
         payloads.append(json)
-        return FakeResponse()
+        return FakeResponse(payload=json)
 
     monkeypatch.setattr(edge_to_cloud_sync.requests, "post", fake_post)
     bridge = CorpusCallosumBridge(db_path=database_path)
@@ -144,7 +152,7 @@ def test_offline_event_remains_available_for_replay(monkeypatch, tmp_path):
     monkeypatch.setattr(
         edge_to_cloud_sync.requests,
         "post",
-        lambda url, *, json, timeout: payloads.append(json) or FakeResponse(),
+        lambda url, *, json, timeout: payloads.append(json) or FakeResponse(payload=json),
     )
 
     assert edge_to_cloud_sync.sync_edge_telemetry(database_path) is None
@@ -167,6 +175,24 @@ def test_non_success_response_retains_buffered_event(monkeypatch, tmp_path):
 
     assert edge_to_cloud_sync.sync_edge_telemetry(database_path) is None
 
+    with sqlite3.connect(database_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM telemetry_logs").fetchone()[0] == 1
+
+
+def test_mismatched_receipt_retains_buffered_event(monkeypatch, tmp_path):
+    database_path = tmp_path / "edge.db"
+    CorpusCallosumBridge(db_path=database_path).route_intent(
+        "edge-01", "property", "perimeter_scan", 0.9
+    )
+
+    class WrongReceipt:
+        status_code = 200
+
+        def json(self):
+            return {"status": "success", "message_id": "wrong", "room_receipt_id": "receipt"}
+
+    monkeypatch.setattr(edge_to_cloud_sync.requests, "post", lambda *args, **kwargs: WrongReceipt())
+    edge_to_cloud_sync.sync_edge_telemetry(database_path)
     with sqlite3.connect(database_path) as connection:
         assert connection.execute("SELECT COUNT(*) FROM telemetry_logs").fetchone()[0] == 1
 

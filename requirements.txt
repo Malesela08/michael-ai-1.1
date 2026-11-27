@@ -1,5 +1,5 @@
 # Dependencies imported by the Python tools and services in this workspace.
-crewai
+crewai[litellm]
 fastapi
 langchain-community
 mcp>=1.1.0,<2.0.0

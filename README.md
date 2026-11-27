@@ -145,11 +145,72 @@ Endpoints:
 
 - `GET /api/v1/status`
 - `POST /api/v1/telemetry/ingest`
+- `POST /api/v1/arrival/messages`
 - `GET /docs` for the interactive OpenAPI interface
 
 By default, telemetry is stored in `michael_telemetry.db`. Set
 `MICHAEL_TELEMETRY_DB` to use another SQLite file. Ingestion is idempotent when
 an `event_id` is supplied.
+
+### Arrival room and CrewAI review
+
+The arrival endpoint accepts `message_id`, ISO timestamp `timestamp`, `sender`,
+`type`, and a JSON object `data`. Optional `offline_queued` defaults to false;
+`execution_mode` is `immediate` by default or can be `pending`, and `direction`
+defaults to `incoming` or can be `outgoing`. It commits the
+message and returns `status: received`, the matching `message_id`, and a stable
+`room_receipt_id`. Reuse of an ID with different content returns HTTP 409.
+Existing telemetry ingestion also enters the arrival queue. Edge sync retains
+its local record until it receives a matching receipt.
+
+Rules flag alert/urgent/critical statuses and event types containing `hijack`,
+`security`, `safety`, `perimeter_breach`, `intrusion`, `emergency`, `fire`,
+`medical`, `assault`, `jamming`, `panic`, or `distress` as urgent. Urgent immediate messages are written to the
+SQLite `blackbox_fast_lane` table in the intake transaction. Urgent pending
+messages remain pending; no automatic readiness transition is configured.
+The existing `CorpusCallosumBridge.read_fast_lane(after_sequence, db_path)`
+reads this stream in sequence for a consumer. This is a durable queue, not a
+tamper-proof or immutable audit log, and does not itself dispatch alerts or
+control devices.
+
+The same transaction places each message in `department_queue`. The exact event
+types `security_alert`, `intrusion_detected`, `hijack_attempt`, `jamming_detected`,
+`panic_trigger`, and `distress_alert` route to `security_emergency`;
+`property_telemetry`, `smart_home_event`, `estate_alert`, and `pothole_report`
+route to `property_smart_homes`; `vehicle_telemetry`, `anti_hijack_event`,
+`fleet_ping`, `anpr_detection`, and `speed_event` route to `mobility_vehicles`;
+`infrastructure_alert`, `water_meter_telemetry`, `substation_event`, and
+`cable_theft_alert` route to `infrastructure_utilities`. Unmatched types route
+to `command_routine_sync`. Routing uses event type, not file extension, because
+extensions are shared across departments. Pass file references in `data`; this
+system does not open or transfer file contents. Queueing is local only; no
+external delivery or approval service is implemented.
+
+Cloud-side callers can use `CorpusCallosumBridge.queue_outgoing(message)` with
+the arrival payload to enqueue outgoing communications. Existing local
+`route_message` calls are not automatically intercepted, so offline reflex
+routing does not wait for the cloud queue.
+
+Start the separate review worker against the same `MICHAEL_TELEMETRY_DB`:
+
+```bash
+python -m cloud_command.api.triage_worker
+```
+
+Configure `MICHAEL_CREW_PROVIDER`, `MICHAEL_CREW_MODEL`, and
+`MICHAEL_CREW_BASE_URL` to enable CrewAI. For example, an already installed
+local Ollama model can be used with provider `ollama` and base URL
+`http://localhost:11434`; choose and configure the model separately. The worker
+sends only event type and status to the configured endpoint, disables CrewAI
+telemetry and tracing, and can escalate but cannot downgrade rule-flagged
+events. If configuration, the provider, or structured output fails, the worker
+logs the failure and records the rule fallback as the completed review; it does
+not automatically retry that review. The worker must be run separately and
+supervised. Receipt and rule-based fast-lane recording do not depend on it.
+
+The API currently has no authentication or transport security; do not expose it
+to untrusted networks. Review the endpoint and its data-handling policies before
+configuring any remote model. None of these paths is an emergency dispatch system.
 
 ## Tests
 

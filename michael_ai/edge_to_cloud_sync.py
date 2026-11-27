@@ -46,6 +46,7 @@ def sync_edge_telemetry(db_path=None):
             "event_type": event_type,
             "confidence_score": confidence_score,
             "status": status,
+            "offline_queued": True,
         }
         try:
             response = requests.post(CLOUD_API_URL, json=payload, timeout=3)
@@ -55,6 +56,21 @@ def sync_edge_telemetry(db_path=None):
 
         if response.status_code != 200:
             print(f"[SYNC ERROR] Cloud responded with status {response.status_code}; record retained.")
+            continue
+
+        try:
+            receipt = response.json()
+        except ValueError:
+            print("[SYNC ERROR] Invalid cloud receipt; record retained.")
+            continue
+        if (
+            not isinstance(receipt, dict)
+            or receipt.get("message_id") != payload["event_id"]
+            or not isinstance(receipt.get("room_receipt_id"), str)
+            or not receipt["room_receipt_id"]
+            or receipt.get("status") not in {"success", "duplicate"}
+        ):
+            print("[SYNC ERROR] Cloud receipt does not match the event; record retained.")
             continue
 
         with closing(sqlite3.connect(database_path)) as conn, conn:

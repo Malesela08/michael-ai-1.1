@@ -21,3 +21,12 @@ class CorpusCallosumBridge:
         )
         
         return {"status": "success", "routed_to": target_domain, "data": payload, "qwe1_logged": True}
+
+    def read_fast_lane(self, after_sequence=0, db_path=None):
+        return self.black_box.read_fast_lane(after_sequence, db_path)
+
+    def queue_outgoing(self, message):
+        """Explicitly enqueue an outgoing cloud communication without changing local reflex routing."""
+        from cloud_command.api.command_center import ArrivalPayload, receive_message
+
+        return receive_message(ArrivalPayload(**{**message, "direction": "outgoing"}))
