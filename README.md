@@ -24,6 +24,9 @@ architecture.
   that physical hardware was activated.
 - **Local telemetry:** Persist operational and cloud-ingestion telemetry in
   SQLite.
+- **Offline-first event routing:** Keep a bounded incident timeline, dispatch
+  local event subscribers, and queue eligible warning/critical events for
+  caller-managed cloud sync.
 - **Optional local text generation:** Connect a separately configured local
   OpenAI-compatible llamafile endpoint. No model is selected by this project.
 
