@@ -1,0 +1,8 @@
+{
+  "test_telemetry_api.py": true,
+  "test_vision_agent.py::test_process_frame_returns_shape_for_local_video": true,
+  "test_vision_agent.py::test_process_frame_reports_unavailable_source": true,
+  "test_vision_agent.py::test_analyze_frame_keeps_brightness_result": true,
+  "2026-06/run_test.py": true,
+  "2026-06/test_brain.py": true
+}
