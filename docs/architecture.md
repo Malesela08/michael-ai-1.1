@@ -1,14 +1,65 @@
-# Michael AI 1.1 architecture
+# Michael AI edge and Michael AI 1.1 cloud architecture
 
-![Michael AI 1.1 request-routing architecture](assets/michael-ai-1.1-architecture.svg)
+![Michael AI edge and Michael AI 1.1 cloud architecture](assets/michael-ai-1.1-architecture.svg)
 
-Requests enter through the CLI or API and pass through the CorpusCallosum intent
-router and frontal-lobe policy gate before reaching a registered domain handler.
-The handlers cover water-meter providers, local camera/video, CAN ECU
-interception, relay control, the forensic vault, and an optional local
-text-generation client.
+The intended architecture separates **Michael AI (Edge)** from **Michael AI 1.1
+(Cloud)**. The 95% offline / 5% online split is a design target, not a measured
+availability or workload guarantee. This repository contains prototypes for
+both sides; the separation is conceptual and is not a verified deployment
+boundary.
 
-Relay actions require approval from a trusted callback before a handler is
-called. The callback must independently obtain human approval; if it is not
-configured, relay approval is denied. See the policy implementation in
-[`michael_ai/investigation_room/frontal_lobe.py`](../michael_ai/investigation_room/frontal_lobe.py).
+## Michael AI (Edge)
+
+Home and vehicle nodes are intended to operate locally, including on Jetson
+Nano hardware, using sensors, OBD-II, and local cortex/controllers. Local
+operation should not wait for cloud triage or dispatch.
+
+The repository provides an offline-first
+[`MichaelCortex`](../michael_ai/cortex.py) prototype with a bounded in-memory
+timeline, local subscribers, and a caller-managed sync queue. It is not
+currently wired into the main hub. Local routing, the frontal-lobe policy gate,
+and handlers are assembled by [`create_hub`](../michael_ai/hub.py). Relay
+actions require a trusted approval callback; without one, approval is denied.
+The CAN and relay handlers are simulations, not physical OBD-II or actuator
+integrations. Jetson deployment and hardware integration are not established
+by this repository.
+
+The [edge telemetry sync](../michael_ai/edge_to_cloud_sync.py) retains local
+records until it receives a matching cloud receipt. Its current endpoint
+defaults to localhost over HTTP; it is not a secured remote deployment.
+
+## Michael AI 1.1 (Cloud)
+
+The cloud frontal lobe and command centre is intended to provide a global
+central AI core, cross-estate intelligence hub, and smart-city / municipal link.
+The cloud suite's intended scope includes:
+
+- A multi-estate central AI core that aggregates telemetry from local servers.
+- The [investigation room](../michael_ai/investigation_room), including
+  multi-agent case analysis, blackbox telemetry collation, evidence archival
+  and cross-referencing, incident reconstruction, and security report drafting.
+- Cross-estate resident and vehicle intelligence, including a unified registry
+  and visitor-tracking permissions.
+- Cross-site behavior and pattern analysis for anomaly detection and predictive
+  trends.
+- AI drone fleet management and a smart-city gateway.
+- A website client concierge, remote dispatch, and automatic deletion of chat
+  data after seven days as a POPIA-related privacy requirement.
+
+These are architectural goals, not a statement that all capabilities are
+implemented or operational. In particular, the website concierge, external
+remote dispatch, and seven-day chat deletion are not implemented here. Evidence
+archival and cross-referencing should not be assumed POPIA-compliant; legal
+and technical compliance requires a separate assessment.
+
+The existing [cloud API](../cloud_command/api/command_center.py) accepts
+telemetry and arrival messages, stores them in SQLite, and returns receipts.
+The [arrival queue](../cloud_command/api/arrival.py) records urgent immediate
+messages in a fast lane, while the separately run
+[triage worker](../cloud_command/api/triage_worker.py) performs advisory review.
+Queueing does not itself deliver messages or dispatch emergency services.
+See the [README](../README.md#arrival-room-and-crewai-review) for details.
+
+The prototype API has no authentication or transport security and must not be
+exposed to untrusted networks. It is not an emergency-response, access-control,
+or autonomous enforcement system.

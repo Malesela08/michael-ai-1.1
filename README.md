@@ -1,8 +1,7 @@
 # Michael AI 1.1
 
-An offline-first Python prototype for routing edge-security tasks, local
-telemetry, camera frames, and forensic events through a small multi-agent
-architecture.
+A prototype for an offline-first edge system and a separate cloud command
+centre, with local security routing, telemetry, and cloud arrival processing.
 
 > **Project status:** This repository is an active prototype. Several integrations
 > are simulation-only or intentionally report `unavailable` until a real local
@@ -32,7 +31,21 @@ architecture.
 
 ## Architecture
 
-![Michael AI 1.1 request-routing architecture](docs/assets/michael-ai-1.1-architecture.svg)
+![Michael AI edge and Michael AI 1.1 cloud architecture](docs/assets/michael-ai-1.1-architecture.svg)
+
+The intended split is **Michael AI (Edge)**, targeting 95% offline local
+operation on home and vehicle nodes, and **Michael AI 1.1 (Cloud)**, targeting
+5% online cloud intelligence and coordination. These percentages are design
+goals, not measured results.
+
+The edge design targets Jetson Nano nodes, sensors, OBD-II, and local
+cortex/controllers. The cloud design includes a website client concierge,
+asynchronous arrival triage and receipts, remote dispatch, and seven-day chat
+auto-deletion as a POPIA-related privacy requirement. The repository currently
+implements a prototype cortex, telemetry sync, arrival queue, receipts, and
+advisory triage; Jetson deployment, OBD-II and physical controller integrations,
+the concierge, external dispatch, and chat auto-deletion are not established
+here. Seven-day deletion alone would not establish POPIA compliance.
 
 The main implementation starts in [`main.py`](main.py). Routing and registration
 live under [`corpus_callosum/`](corpus_callosum), while domain modules and

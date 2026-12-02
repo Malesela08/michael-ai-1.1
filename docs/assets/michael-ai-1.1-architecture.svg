@@ -1,74 +1,89 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title description">
-  <title id="title">Michael AI 1.1 system architecture</title>
-  <desc id="description">Requests pass through the CorpusCallosum intent router and frontal-lobe policy gate before reaching domain handlers. Relay actions require trusted human approval.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="920" viewBox="0 0 1400 920" role="img" aria-labelledby="title description">
+  <title id="title">Michael AI edge and Michael AI 1.1 cloud architecture</title>
+  <desc id="description">The target architecture separates offline home and vehicle edge nodes from the online cloud intelligence hub. Edge telemetry can be sent to cloud arrival triage with receipts. The concierge, remote dispatch, and seven-day chat deletion are planned, not implemented.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
-      <path d="M0 0 L10 5 L0 10 Z" fill="#8da2c0"/>
+      <path d="M0 0 L10 5 L0 10 Z" fill="#b7c8dc"/>
     </marker>
     <style>
-      text { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-      .title { fill: #f4f7fb; font-size: 30px; font-weight: 700; }
-      .subtitle { fill: #a9bad0; font-size: 16px; }
+      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+      .title { fill: #f4f7fb; font-size: 32px; font-weight: 700; }
+      .subtitle { fill: #b7c8dc; font-size: 17px; }
+      .heading { fill: #f4f7fb; font-size: 27px; font-weight: 700; }
+      .tag { fill: #d3e2f1; font-size: 16px; font-weight: 600; }
       .label { fill: #f4f7fb; font-size: 19px; font-weight: 650; }
-      .detail { fill: #bdc9d8; font-size: 14px; }
-      .small { fill: #a9bad0; font-size: 13px; }
-      .arrow { fill: none; stroke: #8da2c0; stroke-width: 3; marker-end: url(#arrow); }
+      .detail { fill: #c9d6e5; font-size: 16px; }
+      .note { fill: #f5d992; font-size: 15px; }
+      .link { fill: none; stroke: #b7c8dc; stroke-width: 3; marker-end: url(#arrow); }
     </style>
   </defs>
 
-  <rect width="1200" height="760" rx="24" fill="#0b1220"/>
-  <text x="600" y="52" text-anchor="middle" class="title">MICHAEL AI 1.1</text>
-  <text x="600" y="80" text-anchor="middle" class="subtitle">Request routing, policy enforcement, and domain handlers</text>
+  <rect width="1400" height="920" rx="24" fill="#0b1220"/>
+  <text x="700" y="55" text-anchor="middle" class="title">MICHAEL AI: EDGE AND CLOUD</text>
+  <text x="700" y="85" text-anchor="middle" class="subtitle">Target architecture and current prototype boundaries</text>
 
-  <rect x="420" y="108" width="360" height="72" rx="14" fill="#17243a" stroke="#405878" stroke-width="2"/>
-  <text x="600" y="139" text-anchor="middle" class="label">CLI / API request</text>
-  <text x="600" y="162" text-anchor="middle" class="detail">Intent, optional target, and context</text>
+  <rect x="45" y="120" width="570" height="640" rx="20" fill="#102238" stroke="#38bdf8" stroke-width="2"/>
+  <text x="78" y="164" class="heading">Michael AI</text>
+  <text x="78" y="192" class="tag">EDGE  |  95% offline design target</text>
+  <text x="78" y="219" class="detail">Local home and vehicle operation</text>
 
-  <path d="M600 180 V214" class="arrow"/>
-  <rect x="420" y="220" width="360" height="82" rx="14" fill="#17243a" stroke="#3b82f6" stroke-width="2"/>
-  <text x="600" y="254" text-anchor="middle" class="label">CorpusCallosum intent router</text>
-  <text x="600" y="279" text-anchor="middle" class="detail">Routes requests to the registered handler</text>
+  <rect x="75" y="244" width="510" height="95" rx="12" fill="#18354b" stroke="#3b728e"/>
+  <text x="96" y="277" class="label">Home nodes</text>
+  <text x="96" y="304" class="detail">Jetson Nano, sensors, local camera and controllers</text>
+  <text x="96" y="325" class="note">Hardware integration is a design target.</text>
 
-  <path d="M600 302 V336" class="arrow"/>
-  <rect x="420" y="342" width="360" height="92" rx="14" fill="#2b2117" stroke="#f59e0b" stroke-width="2"/>
-  <text x="600" y="377" text-anchor="middle" class="label">Frontal-lobe policy gate</text>
-  <text x="600" y="402" text-anchor="middle" class="detail">Checks policy and required approval</text>
-  <text x="600" y="422" text-anchor="middle" class="small">Relay actions are denied if approval is unavailable</text>
+  <rect x="75" y="356" width="510" height="95" rx="12" fill="#18354b" stroke="#3b728e"/>
+  <text x="96" y="389" class="label">Vehicle nodes</text>
+  <text x="96" y="416" class="detail">Jetson Nano, sensors, OBD-II and local controllers</text>
+  <text x="96" y="437" class="note">CAN and relay handlers are simulations.</text>
 
-  <rect x="820" y="342" width="310" height="92" rx="14" fill="#241d2d" stroke="#a78bfa" stroke-width="2"/>
-  <text x="975" y="373" text-anchor="middle" class="label">Trusted approval callback</text>
-  <text x="975" y="397" text-anchor="middle" class="detail">Optional; independently confirms</text>
-  <text x="975" y="417" text-anchor="middle" class="detail">human approval for relay actions</text>
-  <path d="M780 388 H811" fill="none" stroke="#c4b5fd" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
+  <rect x="75" y="468" width="510" height="116" rx="12" fill="#18354b" stroke="#3b728e"/>
+  <text x="96" y="501" class="label">Local cortex and policy</text>
+  <text x="96" y="528" class="detail">Offline event routing, timeline and local handlers</text>
+  <text x="96" y="553" class="detail">Relay actions require a trusted approval callback</text>
+  <text x="96" y="574" class="note">Cortex is a prototype, not wired to the hub.</text>
 
-  <path d="M600 434 V488" class="arrow"/>
-  <rect x="48" y="500" width="1104" height="220" rx="18" fill="#101c2e" stroke="#30435d" stroke-width="2"/>
-  <text x="600" y="532" text-anchor="middle" class="label">Domain handlers</text>
+  <rect x="75" y="602" width="510" height="125" rx="12" fill="#18354b" stroke="#3b728e"/>
+  <text x="96" y="635" class="label">Local telemetry and sync</text>
+  <text x="96" y="662" class="detail">Buffer telemetry for caller-initiated cloud sync</text>
+  <text x="96" y="687" class="detail">Retain records until a matching cloud receipt arrives</text>
+  <text x="96" y="712" class="note">Current sync defaults to a localhost HTTP endpoint.</text>
 
-  <rect x="70" y="554" width="160" height="112" rx="12" fill="#17243a" stroke="#405878"/>
-  <text x="150" y="598" text-anchor="middle" class="label">Water meter</text>
-  <text x="150" y="623" text-anchor="middle" class="detail">provider</text>
+  <rect x="785" y="120" width="570" height="640" rx="20" fill="#211e33" stroke="#c4b5fd" stroke-width="2"/>
+  <text x="818" y="164" class="heading">Michael AI 1.1</text>
+  <text x="818" y="192" class="tag">CLOUD  |  5% online design target</text>
+  <text x="818" y="219" class="detail">Cloud frontal lobe and command centre</text>
 
-  <rect x="247" y="554" width="160" height="112" rx="12" fill="#17243a" stroke="#405878"/>
-  <text x="327" y="598" text-anchor="middle" class="label">Local camera</text>
-  <text x="327" y="623" text-anchor="middle" class="detail">and video</text>
+  <rect x="815" y="244" width="510" height="95" rx="12" fill="#302b46" stroke="#706593"/>
+  <text x="836" y="277" class="label">Cloud intelligence hub</text>
+  <text x="836" y="304" class="detail">Multi-estate intelligence and investigation room</text>
+  <text x="836" y="325" class="note">Some capabilities remain planned or partial.</text>
 
-  <rect x="424" y="554" width="160" height="112" rx="12" fill="#17243a" stroke="#405878"/>
-  <text x="504" y="598" text-anchor="middle" class="label">CAN ECU</text>
-  <text x="504" y="623" text-anchor="middle" class="detail">interceptor</text>
+  <rect x="815" y="356" width="510" height="116" rx="12" fill="#302b46" stroke="#706593"/>
+  <text x="836" y="389" class="label">Arrival, receipts and async triage</text>
+  <text x="836" y="416" class="detail">API, SQLite queues and separate review worker</text>
+  <text x="836" y="441" class="detail">Urgent immediate messages enter the fast lane</text>
+  <text x="836" y="462" class="note">Review is advisory; no external delivery is configured.</text>
 
-  <rect x="601" y="554" width="160" height="112" rx="12" fill="#2b2117" stroke="#f59e0b" stroke-width="2"/>
-  <text x="681" y="598" text-anchor="middle" class="label">Relay</text>
-  <text x="681" y="623" text-anchor="middle" class="detail">controller*</text>
+  <rect x="815" y="489" width="510" height="95" rx="12" fill="#302b46" stroke="#706593"/>
+  <text x="836" y="522" class="label">Website client concierge</text>
+  <text x="836" y="549" class="detail">Client-facing access and assistance</text>
+  <text x="836" y="570" class="note">Planned; not implemented in this repository.</text>
 
-  <rect x="778" y="554" width="160" height="112" rx="12" fill="#17243a" stroke="#405878"/>
-  <text x="858" y="598" text-anchor="middle" class="label">Forensic</text>
-  <text x="858" y="623" text-anchor="middle" class="detail">vault</text>
+  <rect x="815" y="601" width="510" height="126" rx="12" fill="#302b46" stroke="#706593"/>
+  <text x="836" y="634" class="label">Remote dispatch and privacy</text>
+  <text x="836" y="661" class="detail">Remote dispatch and 7-day chat auto-deletion</text>
+  <text x="836" y="686" class="detail">are intended cloud capabilities, not implemented.</text>
+  <text x="836" y="711" class="note">POPIA compliance has not been established.</text>
 
-  <rect x="955" y="554" width="175" height="112" rx="12" fill="#17243a" stroke="#405878"/>
-  <text x="1042" y="591" text-anchor="middle" class="label">Optional local</text>
-  <text x="1042" y="616" text-anchor="middle" class="detail">text-generation</text>
-  <text x="1042" y="638" text-anchor="middle" class="detail">client</text>
+  <path d="M620 366 H775" class="link"/>
+  <text x="700" y="345" text-anchor="middle" class="tag">Telemetry</text>
+  <path d="M780 426 H625" class="link"/>
+  <text x="700" y="455" text-anchor="middle" class="tag">Receipt</text>
+  <text x="700" y="508" text-anchor="middle" class="note">Remote dispatch</text>
+  <text x="700" y="530" text-anchor="middle" class="note">planned</text>
 
-  <text x="600" y="694" text-anchor="middle" class="small">* Relay actions require explicit approval from a trusted callback.</text>
+  <rect x="45" y="790" width="1310" height="92" rx="14" fill="#18202c" stroke="#58677a"/>
+  <text x="700" y="822" text-anchor="middle" class="detail">95% / 5% are architectural goals, not measured operation or guarantees.</text>
+  <text x="700" y="852" text-anchor="middle" class="note">The prototype API has no authentication or transport security; do not expose it publicly.</text>
 </svg>
