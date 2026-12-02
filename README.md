@@ -28,6 +28,8 @@ centre, with local security routing, telemetry, and cloud arrival processing.
   caller-managed cloud sync.
 - **Chambered Dispatch Room:** Prepare validated incident and evidence-reference
   payloads for police, owners, and security companies without sending them.
+- **Parietal Lobe Spatial Room:** Track caller-supplied zone, property, and
+  vehicle positions and attach situational snapshots to chambered incidents.
 - **Optional local text generation:** Connect a separately configured local
   OpenAI-compatible llamafile endpoint. No model is selected by this project.
 
@@ -61,6 +63,20 @@ payloads are returned in memory and are not persisted by the room.
 `fire()` always reports `blocked`: `live_fire` defaults to `False`, and even
 setting it to `True` cannot enable external dispatch because no live connector
 is implemented. The room does not send SMS or make external calls.
+
+[`ParietalLobeSpatialRoom`](michael_ai/parietal_lobe.py) keeps the latest
+caller-supplied latitude/longitude position for each `zone`, `property`, or
+`vehicle` in memory. `update_position(kind, entity_id, latitude, longitude)`
+also accepts optional `zone`, `property_id`, and JSON-serializable `context`;
+`situational_context()` returns an independent snapshot. Zone and property
+associations are supplied by the caller, not inferred or verified from
+coordinates. Updates replace previous records; there is no persistence,
+automatic sensor ingestion, expiry, geofencing, or position history.
+`chamber_incident(incident, recipients, files, spatial_entities=[(kind, id)])`
+adds snapshots of only the explicitly selected entities to each offline payload;
+by default no spatial positions are included. Unknown entities are rejected.
+Its `fire()` uses the same blocked dispatch gate; even `live_fire=True` cannot
+send external alerts.
 
 The main implementation starts in [`main.py`](main.py). Routing and registration
 live under [`corpus_callosum/`](corpus_callosum), while domain modules and
