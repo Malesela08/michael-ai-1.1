@@ -26,6 +26,8 @@ centre, with local security routing, telemetry, and cloud arrival processing.
 - **Offline-first event routing:** Keep a bounded incident timeline, dispatch
   local event subscribers, and queue eligible warning/critical events for
   caller-managed cloud sync.
+- **Chambered Dispatch Room:** Prepare validated incident and evidence-reference
+  payloads for police, owners, and security companies without sending them.
 - **Optional local text generation:** Connect a separately configured local
   OpenAI-compatible llamafile endpoint. No model is selected by this project.
 
@@ -46,6 +48,19 @@ implements a prototype cortex, telemetry sync, arrival queue, receipts, and
 advisory triage; Jetson deployment, OBD-II and physical controller integrations,
 the concierge, external dispatch, and chat auto-deletion are not established
 here. Seven-day deletion alone would not establish POPIA compliance.
+
+The offline [`ChamberedDispatchRoom`](michael_ai/dispatch_room.py) accepts a
+non-empty JSON-serializable incident dictionary (including arrival messages),
+a non-empty list of unique recipients (`police`, `owner`, or
+`security_company`), and optional file metadata dictionaries containing a
+non-empty `file_reference` or `evidence_file` (as returned by the forensic
+vault). `chamber()` returns independent snapshots with `status="chambered"`
+and `ready_to_fire=True` for each recipient. These states mean preparation only,
+not delivery or authorization. File references are not opened or verified;
+payloads are returned in memory and are not persisted by the room.
+`fire()` always reports `blocked`: `live_fire` defaults to `False`, and even
+setting it to `True` cannot enable external dispatch because no live connector
+is implemented. The room does not send SMS or make external calls.
 
 The main implementation starts in [`main.py`](main.py). Routing and registration
 live under [`corpus_callosum/`](corpus_callosum), while domain modules and
