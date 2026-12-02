@@ -1,11 +1,12 @@
 # Dependencies imported by the Python tools and services in this workspace.
 crewai[litellm]
-fastapi
+fastapi>=0.100.0
+httpx
 langchain-community
 mcp>=1.1.0,<2.0.0
 numpy>=1.24.0
 opencv-python-headless>=4.8.0
-pydantic
+pydantic>=2.0,<3.0
 pytest>=7.4.0
 python-dotenv>=1.0.0
 pyrtlsdr

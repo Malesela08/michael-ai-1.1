@@ -1,4 +1,6 @@
 import datetime
+import logging
+import math
 import os
 import sqlite3
 import uuid
@@ -6,22 +8,47 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import arrival
 
 app = FastAPI(title="Michael AI 1.1 Cloud Command Center", version="1.1.0")
+logger = logging.getLogger(__name__)
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, error: RequestValidationError):
+    return JSONResponse(
+        status_code=422, content={"detail": _json_safe(jsonable_encoder(error.errors()))}
+    )
 
 
 class TelemetryPayload(BaseModel):
-    node_id: str
-    domain: str
-    event_type: str
-    confidence_score: float
-    status: str
-    event_id: str | None = None
-    event_timestamp: str | None = None
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    node_id: str = Field(min_length=2, max_length=128)
+    node_type: Literal["home", "vehicle", "property", "unknown"] = "unknown"
+    domain: str = Field(min_length=2, max_length=64)
+    event_type: str = Field(min_length=2, max_length=64)
+    confidence_score: float = Field(ge=0.0, le=1.0, allow_inf_nan=False)
+    status: str = Field(min_length=1, max_length=64)
+    event_id: str | None = Field(default=None, min_length=4, max_length=128)
+    event_timestamp: str | None = Field(default=None, min_length=8, max_length=64)
+    message_id: str | None = Field(default=None, min_length=4, max_length=128)
     execution_mode: Literal["immediate", "pending"] = "immediate"
     offline_queued: bool = False
     direction: Literal["incoming", "outgoing"] = "incoming"
@@ -154,6 +181,10 @@ def ingest_telemetry(payload: TelemetryPayload):
                 "offline_queued": payload.offline_queued,
                 "direction": payload.direction,
             }
+            if "node_type" in payload.model_fields_set:
+                message["data"]["node_type"] = payload.node_type
+            if payload.message_id is not None:
+                message["data"]["client_message_id"] = payload.message_id
             receipt_id, _ = arrival.receive(cursor, message)
         return {
             "status": "success" if inserted else "duplicate",
@@ -165,8 +196,9 @@ def ingest_telemetry(payload: TelemetryPayload):
         }
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Telemetry ingestion failed")
+        raise HTTPException(status_code=500, detail="Telemetry ingestion failed") from None
 
 
 @app.get("/api/v1/status")

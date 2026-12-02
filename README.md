@@ -164,6 +164,23 @@ message and returns `status: received`, the matching `message_id`, and a stable
 Existing telemetry ingestion also enters the arrival queue. Edge sync retains
 its local record until it receives a matching receipt.
 
+For edge sync, `MICHAEL_CLOUD_URL` sets the cloud base URL (default
+`http://localhost:8000`). Remote URLs require HTTPS unless
+`MICHAEL_ALLOW_INSECURE_HTTP=true` is explicitly set; use that override only
+for trusted test networks. `MICHAEL_EDGE_API_KEY`, when set, is sent as a
+bearer token along with the `X-Edge-Node-Id` header. The API does **not** yet
+authenticate these headers: a separately secured gateway or implementation
+of server-side authentication is required. The default transport does not
+follow redirects. Sync retries failed requests and invalid receipts with
+exponential backoff; after retry exhaustion, the local row remains queued
+for a later sync attempt.
+
+Telemetry confidence must be finite and between 0 and 1; identifiers and
+other fields have length limits and unexpected fields are rejected. The
+optional `event_id` and `event_timestamp` remain optional for existing API
+callers, though edge sync supplies both for reliable idempotency. Existing
+status strings and the `execution_mode` and `direction` fields remain supported.
+
 Rules flag alert/urgent/critical statuses and event types containing `hijack`,
 `security`, `safety`, `perimeter_breach`, `intrusion`, `emergency`, `fire`,
 `medical`, `assault`, `jamming`, `panic`, or `distress` as urgent. Urgent immediate messages are written to the
@@ -220,6 +237,9 @@ Run the test suite with:
 ```bash
 python -m pytest
 ```
+
+Tests use the real FastAPI and Pydantic packages declared in `requirements.txt`;
+they no longer globally replace those packages with offline mocks.
 
 Focused tests can be run with a file path, for example:
 

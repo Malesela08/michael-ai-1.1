@@ -1,5 +1,9 @@
+import json
 import sqlite3
 from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
 
 from cloud_command.api import command_center
 
@@ -87,3 +91,65 @@ def test_cloud_database_path_is_explicit_or_repository_anchored(monkeypatch, tmp
     assert command_center._database_path() == (
         Path(command_center.__file__).resolve().parents[2] / "michael_telemetry.db"
     )
+
+
+@pytest.mark.parametrize("changes", [
+    {"confidence_score": -0.01}, {"confidence_score": 1.01},
+    {"confidence_score": "NaN"}, {"confidence_score": "Infinity"},
+    {"node_id": " "}, {"domain": "x"}, {"event_id": "x"},
+    {"node_type": "aircraft"}, {"unexpected": True},
+])
+def test_telemetry_endpoint_rejects_invalid_input(monkeypatch, tmp_path, changes):
+    monkeypatch.setenv("MICHAEL_TELEMETRY_DB", str(tmp_path / "cloud.db"))
+    payload = {
+        "node_id": "edge-01", "domain": "property", "event_type": "scan",
+        "confidence_score": 0.9, "status": "ALERT", "event_id": "event-1",
+    }
+    payload.update(changes)
+    response = TestClient(command_center.app).post("/api/v1/telemetry/ingest", json=payload)
+    assert response.status_code == 422
+    assert not (tmp_path / "cloud.db").exists()
+
+
+def test_optional_node_type_and_message_id_are_retained(monkeypatch, tmp_path):
+    database = tmp_path / "cloud.db"
+    monkeypatch.setenv("MICHAEL_TELEMETRY_DB", str(database))
+    payload = {
+        "node_id": "edge-01", "node_type": "home", "domain": "property",
+        "event_type": "scan", "confidence_score": 0.9, "status": "ALERT",
+        "event_id": "event-1", "message_id": "client-1",
+    }
+    client = TestClient(command_center.app)
+    assert client.post("/api/v1/telemetry/ingest", json=payload).status_code == 200
+    with sqlite3.connect(database) as conn:
+        stored = json.loads(conn.execute("SELECT payload FROM arrival_messages").fetchone()[0])
+    assert stored["data"]["node_type"] == "home"
+    assert stored["data"]["client_message_id"] == "client-1"
+    payload["node_type"] = "vehicle"
+    assert client.post("/api/v1/telemetry/ingest", json=payload).status_code == 409
+
+
+def test_internal_errors_are_logged_without_exposing_details(monkeypatch, caplog):
+    def fail():
+        raise RuntimeError("sensitive internal details")
+
+    monkeypatch.setattr(command_center, "_database_path", fail)
+    response = TestClient(command_center.app).post("/api/v1/telemetry/ingest", json={
+        "node_id": "edge-01", "domain": "property", "event_type": "scan",
+        "confidence_score": 0.9, "status": "ALERT",
+    })
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Telemetry ingestion failed"}
+    assert "Telemetry ingestion failed" in caplog.text
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity"])
+def test_non_finite_json_numbers_return_validation_error(number):
+    response = TestClient(command_center.app).post(
+        "/api/v1/telemetry/ingest",
+        content='{"node_id":"edge-01","domain":"home","event_type":"scan",'
+                f'"confidence_score":{number},"status":"ALERT"' + "}",
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "confidence_score"]
