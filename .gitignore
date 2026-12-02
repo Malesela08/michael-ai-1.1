@@ -7,3 +7,21 @@ __pycache__/
 *.pyc
 /bin/llamafile
 /models/*.gguf
+
+# Runtime databases, SQLite sidecars, and logs
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3-journal
+*.sqlite3-shm
+*.sqlite3-wal
+*.log
+
+# The POPIA reference index is currently distributed with the repository.
+!/data/compliance/popia_rag.db
