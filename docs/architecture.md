@@ -1,32 +1,14 @@
-                     MICHAEL AI 1.1
-               (The Cloud Frontal Lobe & Command Centre)
-                                │
-        ┌───────────────────────┼───────────────────────┐
-        │                       │                       │
-        ▼                       ▼                       ▼
-  Global Central          Cross-Estate            Smart City &
-     AI Core            Intelligence Hub         Municipal Link
-        │                       │                       │
-        └───────────┬───────────┴───────────┬───────────┘
-                    │                       │
-                    ▼                       ▼
- ┌────────────────────────────────────────────────────────┐
- |                 MICHAEL AI 1.1 SUITE                   |
- |                                                        |
- |  • Multi-Estate Central AI Core                        |
- |    (Aggregates edge telemetry from all local servers)  |
- |                                                        |
- |  • 🔍 INVESTIGATION ROOM (`michael_ai/investigation_room`) |
- |    • CrewAI multi-agent case analysis & deep-dives     |
- |    • Blackbox telemetry collation (`michael_telemetry.db`) |
- |    • POPIA-compliant evidence archival & cross-referencing |
- |    • Incident reconstruction & security report drafting |
- |                                                        |
- |  • Cross-Estate Resident & Vehicle AI                  |
- |    (Unified registry & visitor tracking permissions)   |
- |                                                        |
- |  • Global Behavior & Pattern Analysis                  |
- |    (Cross-site anomaly detection & predictive trends)  |
- |                                                        |
- |  • Fleet Management for AI Drones & Smart City Gateway |
- └────────────────────────────────────────────────────────┘
+# Michael AI 1.1 architecture
+
+![Michael AI 1.1 request-routing architecture](assets/michael-ai-1.1-architecture.svg)
+
+Requests enter through the CLI or API and pass through the CorpusCallosum intent
+router and frontal-lobe policy gate before reaching a registered domain handler.
+The handlers cover water-meter providers, local camera/video, CAN ECU
+interception, relay control, the forensic vault, and an optional local
+text-generation client.
+
+Relay actions require approval from a trusted callback before a handler is
+called. The callback must independently obtain human approval; if it is not
+configured, relay approval is denied. See the policy implementation in
+[`michael_ai/investigation_room/frontal_lobe.py`](../michael_ai/investigation_room/frontal_lobe.py).

@@ -32,22 +32,7 @@ architecture.
 
 ## Architecture
 
-```text
-CLI / API request
-       |
-       v
-CorpusCallosum intent router
-       |
-       v
-Frontal-lobe policy gate
-       |
-       +-- water meter provider
-       +-- local camera / video
-       +-- CAN ECU interceptor
-       +-- relay controller
-       +-- forensic vault
-       `-- optional local text-generation client
-```
+![Michael AI 1.1 request-routing architecture](docs/assets/michael-ai-1.1-architecture.svg)
 
 The main implementation starts in [`main.py`](main.py). Routing and registration
 live under [`corpus_callosum/`](corpus_callosum), while domain modules and

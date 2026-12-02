@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title description">
+  <title id="title">Michael AI 1.1 system architecture</title>
+  <desc id="description">Requests pass through the CorpusCallosum intent router and frontal-lobe policy gate before reaching domain handlers. Relay actions require trusted human approval.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#8da2c0"/>
+    </marker>
+    <style>
+      text { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+      .title { fill: #f4f7fb; font-size: 30px; font-weight: 700; }
+      .subtitle { fill: #a9bad0; font-size: 16px; }
+      .label { fill: #f4f7fb; font-size: 19px; font-weight: 650; }
+      .detail { fill: #bdc9d8; font-size: 14px; }
+      .small { fill: #a9bad0; font-size: 13px; }
+      .arrow { fill: none; stroke: #8da2c0; stroke-width: 3; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1200" height="760" rx="24" fill="#0b1220"/>
+  <text x="600" y="52" text-anchor="middle" class="title">MICHAEL AI 1.1</text>
+  <text x="600" y="80" text-anchor="middle" class="subtitle">Request routing, policy enforcement, and domain handlers</text>
+
+  <rect x="420" y="108" width="360" height="72" rx="14" fill="#17243a" stroke="#405878" stroke-width="2"/>
+  <text x="600" y="139" text-anchor="middle" class="label">CLI / API request</text>
+  <text x="600" y="162" text-anchor="middle" class="detail">Intent, optional target, and context</text>
+
+  <path d="M600 180 V214" class="arrow"/>
+  <rect x="420" y="220" width="360" height="82" rx="14" fill="#17243a" stroke="#3b82f6" stroke-width="2"/>
+  <text x="600" y="254" text-anchor="middle" class="label">CorpusCallosum intent router</text>
+  <text x="600" y="279" text-anchor="middle" class="detail">Routes requests to the registered handler</text>
+
+  <path d="M600 302 V336" class="arrow"/>
+  <rect x="420" y="342" width="360" height="92" rx="14" fill="#2b2117" stroke="#f59e0b" stroke-width="2"/>
+  <text x="600" y="377" text-anchor="middle" class="label">Frontal-lobe policy gate</text>
+  <text x="600" y="402" text-anchor="middle" class="detail">Checks policy and required approval</text>
+  <text x="600" y="422" text-anchor="middle" class="small">Relay actions are denied if approval is unavailable</text>
+
+  <rect x="820" y="342" width="310" height="92" rx="14" fill="#241d2d" stroke="#a78bfa" stroke-width="2"/>
+  <text x="975" y="373" text-anchor="middle" class="label">Trusted approval callback</text>
+  <text x="975" y="397" text-anchor="middle" class="detail">Optional; independently confirms</text>
+  <text x="975" y="417" text-anchor="middle" class="detail">human approval for relay actions</text>
+  <path d="M780 388 H811" fill="none" stroke="#c4b5fd" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
+
+  <path d="M600 434 V488" class="arrow"/>
+  <rect x="48" y="500" width="1104" height="220" rx="18" fill="#101c2e" stroke="#30435d" stroke-width="2"/>
+  <text x="600" y="532" text-anchor="middle" class="label">Domain handlers</text>
+
+  <rect x="70" y="554" width="160" height="112" rx="12" fill="#17243a" stroke="#405878"/>
+  <text x="150" y="598" text-anchor="middle" class="label">Water meter</text>
+  <text x="150" y="623" text-anchor="middle" class="detail">provider</text>
+
+  <rect x="247" y="554" width="160" height="112" rx="12" fill="#17243a" stroke="#405878"/>
+  <text x="327" y="598" text-anchor="middle" class="label">Local camera</text>
+  <text x="327" y="623" text-anchor="middle" class="detail">and video</text>
+
+  <rect x="424" y="554" width="160" height="112" rx="12" fill="#17243a" stroke="#405878"/>
+  <text x="504" y="598" text-anchor="middle" class="label">CAN ECU</text>
+  <text x="504" y="623" text-anchor="middle" class="detail">interceptor</text>
+
+  <rect x="601" y="554" width="160" height="112" rx="12" fill="#2b2117" stroke="#f59e0b" stroke-width="2"/>
+  <text x="681" y="598" text-anchor="middle" class="label">Relay</text>
+  <text x="681" y="623" text-anchor="middle" class="detail">controller*</text>
+
+  <rect x="778" y="554" width="160" height="112" rx="12" fill="#17243a" stroke="#405878"/>
+  <text x="858" y="598" text-anchor="middle" class="label">Forensic</text>
+  <text x="858" y="623" text-anchor="middle" class="detail">vault</text>
+
+  <rect x="955" y="554" width="175" height="112" rx="12" fill="#17243a" stroke="#405878"/>
+  <text x="1042" y="591" text-anchor="middle" class="label">Optional local</text>
+  <text x="1042" y="616" text-anchor="middle" class="detail">text-generation</text>
+  <text x="1042" y="638" text-anchor="middle" class="detail">client</text>
+
+  <text x="600" y="694" text-anchor="middle" class="small">* Relay actions require explicit approval from a trusted callback.</text>
+</svg>
