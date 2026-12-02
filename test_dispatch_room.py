@@ -58,9 +58,8 @@ def test_fire_is_blocked_even_when_live_fire_requested(live_fire):
     payload = room.chamber({"event": "alarm"}, ["police"])[0]
     result = room.fire(payload)
     assert result["status"] == "blocked"
-    assert result["reason"] == (
-        "live dispatch is not implemented" if live_fire else "live_fire is disabled"
-    )
+    assert room.live_fire is False
+    assert result["reason"] == "live_fire is disabled"
     assert payload["status"] == "chambered"
 
 
@@ -68,3 +67,5 @@ def test_live_fire_defaults_to_disabled_and_requires_boolean():
     assert ChamberedDispatchRoom().live_fire is False
     with pytest.raises(TypeError):
         ChamberedDispatchRoom(live_fire="false")
+    with pytest.raises(AttributeError):
+        ChamberedDispatchRoom().live_fire = True

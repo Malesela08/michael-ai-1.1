@@ -13,7 +13,10 @@ class ChamberedDispatchRoom:
     def __init__(self, *, live_fire: bool = False) -> None:
         if not isinstance(live_fire, bool):
             raise TypeError("live_fire must be a boolean")
-        self.live_fire = live_fire
+
+    @property
+    def live_fire(self) -> bool:
+        return False
 
     def chamber(
         self,
@@ -57,6 +60,4 @@ class ChamberedDispatchRoom:
 
     def fire(self, payload: dict[str, Any]) -> dict[str, str]:
         """Report a blocked dispatch; no live connector is implemented."""
-        if self.live_fire is not True:
-            return {"status": "blocked", "reason": "live_fire is disabled"}
-        return {"status": "blocked", "reason": "live dispatch is not implemented"}
+        return {"status": "blocked", "reason": "live_fire is disabled"}

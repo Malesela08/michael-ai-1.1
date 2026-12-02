@@ -60,9 +60,9 @@ vault). `chamber()` returns independent snapshots with `status="chambered"`
 and `ready_to_fire=True` for each recipient. These states mean preparation only,
 not delivery or authorization. File references are not opened or verified;
 payloads are returned in memory and are not persisted by the room.
-`fire()` always reports `blocked`: `live_fire` defaults to `False`, and even
-setting it to `True` cannot enable external dispatch because no live connector
-is implemented. The room does not send SMS or make external calls.
+`fire()` always reports `blocked`: `live_fire` is forced to `False`, even
+when `True` is requested. No live connector is implemented. The room does not
+send SMS or make external calls.
 
 [`ParietalLobeSpatialRoom`](michael_ai/parietal_lobe.py) keeps the latest
 caller-supplied latitude/longitude position for each `zone`, `property`, or
@@ -77,6 +77,21 @@ adds snapshots of only the explicitly selected entities to each offline payload;
 by default no spatial positions are included. Unknown entities are rejected.
 Its `fire()` uses the same blocked dispatch gate; even `live_fire=True` cannot
 send external alerts.
+
+[`CrewAIDispatchWorkflow`](michael_ai/frontal_lobe_crew.py) routes
+`dispatch.prepare` through the frontal-lobe policy and trusted HITL gate
+before invoking a CrewAI planner and the parietal room. Supply a crew created
+with `create_dispatch_crew(llm)` using an explicitly configured model, and
+optionally a populated `ParietalLobeSpatialRoom`, policy, and trusted approver.
+`prepare(incident, recipients, files, spatial_entities=[(kind, id)])` returns
+the policy result and, if allowed, the plan and validated chambered packets.
+The planner receives only counts, not incident details, evidence, recipients,
+or positions. Its structured plan must contain the two prescribed preparation
+steps in order; it cannot choose recipients, approve actions, or fire packets.
+Model errors and invalid plans are raised rather than silently bypassing the
+planner. Spatial selection and recipient/evidence validation remain enforced
+by the existing rooms. Configure the model and its endpoint deliberately;
+this integration does not itself guarantee that the model runs locally.
 
 The main implementation starts in [`main.py`](main.py). Routing and registration
 live under [`corpus_callosum/`](corpus_callosum), while domain modules and

@@ -108,7 +108,7 @@ def test_external_dispatch_is_blocked(live_fire):
     result = room.fire(payload)
     assert result == {
         "status": "blocked",
-        "reason": "live dispatch is not implemented" if live_fire else "live_fire is disabled",
+        "reason": "live_fire is disabled",
     }
     assert payload["status"] == "chambered"
 
