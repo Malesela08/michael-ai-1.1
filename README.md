@@ -127,6 +127,9 @@ python -m pip install -r requirements.txt
 cp .env.example .env
 ```
 
+Alternatively, `bash install_deps.sh` creates `venv/` if needed and installs
+the same requirements into it.
+
 Show the current agent registry:
 
 ```bash
@@ -210,13 +213,12 @@ message and returns `status: received`, the matching `message_id`, and a stable
 Existing telemetry ingestion also enters the arrival queue. Edge sync retains
 its local record until it receives a matching receipt.
 
-For edge sync, `MICHAEL_CLOUD_URL` sets the cloud base URL (default
-`http://localhost:8000`). Remote URLs require HTTPS unless
+For edge sync, `MICHAEL_CLOUD_URL` must be set to the cloud base URL.
+Remote URLs require HTTPS unless
 `MICHAEL_ALLOW_INSECURE_HTTP=true` is explicitly set; use that override only
-for trusted test networks. `MICHAEL_EDGE_API_KEY`, when set, is sent as a
-bearer token along with the `X-Edge-Node-Id` header. The API does **not** yet
-authenticate these headers: a separately secured gateway or implementation
-of server-side authentication is required. The default transport does not
+for trusted test networks. Set `MICHAEL_EDGE_API_KEY` to the same secret on
+the edge and cloud; both ingestion endpoints reject requests without a matching
+bearer token. The default transport does not
 follow redirects. Sync retries failed requests and invalid receipts with
 exponential backoff; after retry exhaustion, the local row remains queued
 for a later sync attempt.
@@ -272,9 +274,12 @@ logs the failure and records the rule fallback as the completed review; it does
 not automatically retry that review. The worker must be run separately and
 supervised. Receipt and rule-based fast-lane recording do not depend on it.
 
-The API currently has no authentication or transport security; do not expose it
-to untrusted networks. Review the endpoint and its data-handling policies before
+The API itself has no transport security; use a trusted HTTPS proxy and do not
+expose other endpoints to untrusted networks. Review its data-handling policies before
 configuring any remote model. None of these paths is an emergency dispatch system.
+
+Using `pyrtlsdr` with RTL-SDR hardware also requires the native `librtlsdr`
+system library (for example, `librtlsdr0` on Debian/Ubuntu).
 
 ## Tests
 
