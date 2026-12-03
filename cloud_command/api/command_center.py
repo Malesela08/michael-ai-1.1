@@ -1,4 +1,5 @@
 import datetime
+import hmac
 import logging
 import math
 import os
@@ -8,7 +9,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -18,6 +20,18 @@ from . import arrival
 
 app = FastAPI(title="Michael AI 1.1 Cloud Command Center", version="1.1.0")
 logger = logging.getLogger(__name__)
+bearer = HTTPBearer(auto_error=False)
+
+
+def require_edge_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    expected = os.getenv("MICHAEL_EDGE_API_KEY", "")
+    if not expected or credentials is None or not hmac.compare_digest(
+        credentials.credentials.encode("utf-8"), expected.encode("utf-8")
+    ):
+        raise HTTPException(
+            status_code=401, detail="Invalid or missing bearer token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 def _json_safe(value: Any) -> Any:
@@ -102,7 +116,7 @@ def _ensure_schema(cursor):
     )
 
 
-@app.post("/api/v1/arrival/messages")
+@app.post("/api/v1/arrival/messages", dependencies=[Depends(require_edge_token)])
 def receive_message(payload: ArrivalPayload):
     message = {
         "message_id": payload.message_id,
@@ -125,7 +139,7 @@ def receive_message(payload: ArrivalPayload):
     return {"status": "received", "message_id": payload.message_id, "room_receipt_id": receipt_id}
 
 
-@app.post("/api/v1/telemetry/ingest")
+@app.post("/api/v1/telemetry/ingest", dependencies=[Depends(require_edge_token)])
 def ingest_telemetry(payload: TelemetryPayload):
     ingested_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
     try:

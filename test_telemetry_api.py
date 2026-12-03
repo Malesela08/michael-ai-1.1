@@ -8,6 +8,38 @@ from fastapi.testclient import TestClient
 from cloud_command.api import command_center
 
 
+@pytest.fixture(autouse=True)
+def cloud_secret(monkeypatch):
+    monkeypatch.setenv("MICHAEL_EDGE_API_KEY", "test-token")
+
+
+def authenticated_client():
+    return TestClient(command_center.app, headers={"Authorization": "Bearer test-token"})
+
+
+@pytest.mark.parametrize("endpoint", ["/api/v1/telemetry/ingest", "/api/v1/arrival/messages"])
+def test_ingestion_rejects_missing_or_invalid_tokens(monkeypatch, tmp_path, endpoint):
+    database = tmp_path / "cloud.db"
+    monkeypatch.setenv("MICHAEL_TELEMETRY_DB", str(database))
+    client = TestClient(command_center.app)
+    for authorization in (None, "Bearer wrong", "Basic test-token"):
+        headers = {} if authorization is None else {"Authorization": authorization}
+        assert client.post(endpoint, json={}, headers=headers).status_code == 401
+    monkeypatch.delenv("MICHAEL_EDGE_API_KEY")
+    assert client.post(endpoint, json={}, headers={"Authorization": "Bearer test-token"}).status_code == 401
+    assert not database.exists()
+
+
+def test_arrival_endpoint_accepts_valid_token(monkeypatch, tmp_path):
+    monkeypatch.setenv("MICHAEL_TELEMETRY_DB", str(tmp_path / "cloud.db"))
+    response = authenticated_client().post("/api/v1/arrival/messages", json={
+        "message_id": "message-1", "timestamp": "2026-11-24T09:30:00Z",
+        "sender": "edge-1", "type": "telemetry", "data": {"status": "online"},
+    })
+    assert response.status_code == 200
+    assert response.json()["message_id"] == "message-1"
+
+
 def test_ingestion_is_idempotent_and_preserves_event_timestamp(
     monkeypatch, tmp_path
 ):
@@ -106,7 +138,7 @@ def test_telemetry_endpoint_rejects_invalid_input(monkeypatch, tmp_path, changes
         "confidence_score": 0.9, "status": "ALERT", "event_id": "event-1",
     }
     payload.update(changes)
-    response = TestClient(command_center.app).post("/api/v1/telemetry/ingest", json=payload)
+    response = authenticated_client().post("/api/v1/telemetry/ingest", json=payload)
     assert response.status_code == 422
     assert not (tmp_path / "cloud.db").exists()
 
@@ -119,7 +151,7 @@ def test_optional_node_type_and_message_id_are_retained(monkeypatch, tmp_path):
         "event_type": "scan", "confidence_score": 0.9, "status": "ALERT",
         "event_id": "event-1", "message_id": "client-1",
     }
-    client = TestClient(command_center.app)
+    client = authenticated_client()
     assert client.post("/api/v1/telemetry/ingest", json=payload).status_code == 200
     with sqlite3.connect(database) as conn:
         stored = json.loads(conn.execute("SELECT payload FROM arrival_messages").fetchone()[0])
@@ -134,7 +166,7 @@ def test_internal_errors_are_logged_without_exposing_details(monkeypatch, caplog
         raise RuntimeError("sensitive internal details")
 
     monkeypatch.setattr(command_center, "_database_path", fail)
-    response = TestClient(command_center.app).post("/api/v1/telemetry/ingest", json={
+    response = authenticated_client().post("/api/v1/telemetry/ingest", json={
         "node_id": "edge-01", "domain": "property", "event_type": "scan",
         "confidence_score": 0.9, "status": "ALERT",
     })
@@ -145,7 +177,7 @@ def test_internal_errors_are_logged_without_exposing_details(monkeypatch, caplog
 
 @pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity"])
 def test_non_finite_json_numbers_return_validation_error(number):
-    response = TestClient(command_center.app).post(
+    response = authenticated_client().post(
         "/api/v1/telemetry/ingest",
         content='{"node_id":"edge-01","domain":"home","event_type":"scan",'
                 f'"confidence_score":{number},"status":"ALERT"' + "}",

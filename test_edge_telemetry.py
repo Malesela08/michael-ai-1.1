@@ -15,6 +15,8 @@ from michael_ai.corpus_callosum import CorpusCallosumBridge
 @pytest.fixture(autouse=True)
 def no_retry_delay(monkeypatch):
     monkeypatch.setattr(edge_to_cloud_sync.time, "sleep", lambda _seconds: None)
+    monkeypatch.setenv("MICHAEL_CLOUD_URL", "https://cloud.example")
+    monkeypatch.setenv("MICHAEL_EDGE_API_KEY", "test-token")
 
 
 class FakeResponse:
@@ -275,6 +277,12 @@ def test_local_schema_migration_preserves_rows_and_backfills_event_hash(tmp_path
 def test_invalid_or_insecure_remote_url_is_rejected(url):
     with pytest.raises(ValueError):
         edge_to_cloud_sync._validate_cloud_url(url)
+
+
+def test_missing_cloud_url_is_rejected(monkeypatch):
+    monkeypatch.delenv("MICHAEL_CLOUD_URL")
+    with pytest.raises(ValueError, match="cloud base URL"):
+        edge_to_cloud_sync.post_telemetry_with_receipt({"event_id": "event-1"})
 
 
 def test_remote_url_and_authentication_headers(monkeypatch):

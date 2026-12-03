@@ -12,9 +12,6 @@ from urllib.parse import urlsplit
 
 import requests
 
-DEFAULT_CLOUD_URL = "http://localhost:8000"
-
-
 def _validate_cloud_url(url: str, allow_insecure_http: bool = False) -> str:
     url = url.strip()
     parsed = urlsplit(url)
@@ -52,7 +49,7 @@ def post_telemetry_with_receipt(
             or max_retries < 0 or not math.isfinite(backoff_seconds) or backoff_seconds < 0):
         raise ValueError("Invalid timeout, retry count, or backoff.")
     target_base = _validate_cloud_url(
-        base_url if base_url is not None else os.getenv("MICHAEL_CLOUD_URL", DEFAULT_CLOUD_URL),
+        base_url if base_url is not None else os.getenv("MICHAEL_CLOUD_URL", ""),
         allow_insecure_http=allow_insecure_http
         or os.getenv("MICHAEL_ALLOW_INSECURE_HTTP", "false").lower() == "true",
     )
