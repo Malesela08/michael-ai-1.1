@@ -1,31 +1,22 @@
 import os
-import re
-import subprocess
+
+if __package__:
+    from .communications import send_termux_sms, validate_phone_number
+else:
+    from communications import send_termux_sms, validate_phone_number
 
 
 def _recipient_number():
-    number = os.getenv("MICHAEL_SENTINEL_SMS_NUMBER", "").strip()
-    if not re.fullmatch(r"\+[1-9][0-9]{1,14}", number):
-        raise ValueError(
-            "MICHAEL_SENTINEL_SMS_NUMBER must be an E.164 number "
-            "(+ followed by 2 to 15 digits)."
-        )
-    return number
+    return validate_phone_number(
+        os.getenv("MICHAEL_SENTINEL_SMS_NUMBER", ""),
+        name="MICHAEL_SENTINEL_SMS_NUMBER",
+    )
 
 
 def send_sms_alert(strength):
     number = _recipient_number()
     message = f"ALERT: High energy signal detected (Strength: {strength:.4f})."
-    try:
-        subprocess.run(
-            ["termux-sms-send", "-n", number, message],
-            check=True,
-            timeout=10,
-            capture_output=True,
-            text=True,
-        )
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        raise RuntimeError("Termux SMS request failed; delivery is not confirmed.") from error
+    send_termux_sms(number, message)
     print("SMS request accepted by Termux; delivery is not confirmed.")
 
 

@@ -72,6 +72,15 @@ Termux:API, SMS permissions, and a compatible SDR setup. Command acceptance
 does not confirm SMS delivery; failures and timeouts stop the sentinel.
 No live external call connector is implemented.
 
+The cloud app's public `/contact` page provides WhatsApp, phone, and SMS links
+using `MICHAEL_BUSINESS_PHONE_NUMBER` in E.164 format (for example,
+`+27123456789`). Configure this public number in the cloud app's process
+environment and serve the page over HTTPS. Missing or invalid configuration
+returns HTTP 503 rather than displaying broken links. The links open the
+visitor's apps; they do not send messages or place calls automatically, and
+carrier or provider charges may apply. The business number is independent of
+the sentinel's SMS recipient.
+
 [`ParietalLobeSpatialRoom`](michael_ai/parietal_lobe.py) keeps the latest
 caller-supplied latitude/longitude position for each `zone`, `property`, or
 `vehicle` in memory. `update_position(kind, entity_id, latitude, longitude)`

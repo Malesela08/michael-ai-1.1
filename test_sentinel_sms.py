@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from src.core.logic import sentinel
+from src.core.logic import communications
 from src.core.logic.tasks_hub import DigitalComrade
 
 
@@ -16,7 +17,7 @@ def test_invalid_recipient_fails_before_running_command(monkeypatch, number):
     else:
         monkeypatch.setenv("MICHAEL_SENTINEL_SMS_NUMBER", number)
     run = Mock()
-    monkeypatch.setattr(sentinel.subprocess, "run", run)
+    monkeypatch.setattr(communications.subprocess, "run", run)
     with pytest.raises(ValueError, match="MICHAEL_SENTINEL_SMS_NUMBER"):
         sentinel.send_sms_alert(0.1)
     run.assert_not_called()
@@ -25,7 +26,7 @@ def test_invalid_recipient_fails_before_running_command(monkeypatch, number):
 def test_sms_uses_validated_number_and_checked_command(monkeypatch, capsys):
     monkeypatch.setenv("MICHAEL_SENTINEL_SMS_NUMBER", " +27123456789 ")
     run = Mock()
-    monkeypatch.setattr(sentinel.subprocess, "run", run)
+    monkeypatch.setattr(communications.subprocess, "run", run)
     sentinel.send_sms_alert(0.125)
     run.assert_called_once_with(
         ["termux-sms-send", "-n", "+27123456789", "ALERT: High energy signal detected (Strength: 0.1250)."],
@@ -41,7 +42,7 @@ def test_sms_uses_validated_number_and_checked_command(monkeypatch, capsys):
 ])
 def test_sms_command_failures_are_reported(monkeypatch, failure, capsys):
     monkeypatch.setenv("MICHAEL_SENTINEL_SMS_NUMBER", "+27123456789")
-    monkeypatch.setattr(sentinel.subprocess, "run", Mock(side_effect=failure))
+    monkeypatch.setattr(communications.subprocess, "run", Mock(side_effect=failure))
     with pytest.raises(RuntimeError, match="delivery is not confirmed") as exc:
         sentinel.send_sms_alert(0.1)
     assert exc.value.__cause__ is failure
