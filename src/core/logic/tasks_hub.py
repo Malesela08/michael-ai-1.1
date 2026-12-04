@@ -8,8 +8,8 @@ class DigitalComrade:
     def security_tactical(self, threat_score):
         # Logic for Tshenolo Investigations / Anti-Hijack
         if threat_score > 0.85:
-            print("ALARM: Threat high! Coordinating with Tshenolo.")
-            return "SMS_SENT"
+            print("ALARM: Threat high! SMS dispatch is unavailable.")
+            return "SMS_UNAVAILABLE"
         print("STATUS: Perimeter Secure.")
         return "SECURE"
 
@@ -21,6 +21,7 @@ class DigitalComrade:
         return net
 
 
-comrade = DigitalComrade()
-comrade.security_tactical(0.92)
-comrade.property_margin_manager(40, 550)
+if __name__ == "__main__":
+    comrade = DigitalComrade()
+    comrade.security_tactical(0.92)
+    comrade.property_margin_manager(40, 550)

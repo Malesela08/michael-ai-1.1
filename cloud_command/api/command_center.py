@@ -13,8 +13,10 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+
+from src.core.logic.communications import build_contact_links
 
 from . import arrival
 
@@ -218,6 +220,39 @@ def ingest_telemetry(payload: TelemetryPayload):
 @app.get("/api/v1/status")
 def system_status():
     return {"system": "Michael AI 1.1 Cloud Command Center", "state": "ACTIVE", "mode": "Cloud Synchronization Hub"}
+
+
+@app.get("/contact", response_class=HTMLResponse)
+def contact_page():
+    try:
+        links = build_contact_links(os.getenv("MICHAEL_BUSINESS_PHONE_NUMBER", ""))
+    except ValueError as error:
+        raise HTTPException(status_code=503, detail="Business contact is not configured.") from error
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contact Michael AI</title>
+  <style>
+    body {{ font: 1rem system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }}
+    nav {{ display: flex; flex-wrap: wrap; gap: .75rem; }}
+    a {{ background: #164a83; color: white; padding: .75rem 1rem; border-radius: .4rem; text-decoration: none; }}
+    a:focus-visible {{ outline: 3px solid #111; outline-offset: 3px; }}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Contact us</h1>
+    <p>Choose an app to contact the business. Your provider may charge for calls or SMS.</p>
+    <nav aria-label="Contact options">
+      <a href="{links["whatsapp"]}">WhatsApp</a>
+      <a href="{links["phone"]}">Call</a>
+      <a href="{links["sms"]}">SMS</a>
+    </nav>
+  </main>
+</body>
+</html>"""
 
 
 if __name__ == "__main__":

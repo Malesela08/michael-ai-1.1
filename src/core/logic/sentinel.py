@@ -1,43 +1,50 @@
 import os
 
-import numpy as np
-from rtlsdr import RtlSdr
-
-# --- CONFIGURATION ---
-MY_NUMBER = "+27812863953"
-# ---------------------
-
-# 1. Initialize SDR
-try:
-    sdr = RtlSdr(device_index="127.0.0.1:1234")
-    sdr.sample_rate = 2.048e6
-    sdr.center_freq = 433.92e6
-    sdr.gain = "auto"
-    print("Sentinel Active: Monitoring radio spectrum...")
-except Exception as e:
-    print(f"Connection Error: {e}")
-    exit()
+if __package__:
+    from .communications import validate_phone_number
+    from .sentinel_sms import send_sms
+else:
+    from communications import validate_phone_number
+    from sentinel_sms import send_sms
 
 
-# 2. Logic to send SMS
+def _recipient_number():
+    return validate_phone_number(
+        os.getenv("MICHAEL_SENTINEL_SMS_NUMBER", ""),
+        name="MICHAEL_SENTINEL_SMS_NUMBER",
+    )
+
+
 def send_sms_alert(strength):
+    number = _recipient_number()
     message = f"ALERT: High energy signal detected (Strength: {strength:.4f})."
-    # Using the fixed number
-    os.system(f'termux-sms-send -n {MY_NUMBER} "{message}"')
-    print("Alert sent to your phone.")
+    provider = send_sms(number, message)
+    print(f"SMS request accepted by {provider}; delivery is not confirmed.")
 
 
-# 3. Monitoring Loop
-try:
-    while True:
-        samples = sdr.read_samples(1024)
-        power = np.mean(np.abs(samples))
+def main():
+    _recipient_number()
 
-        # Threshold (Adjust this if you get false alarms)
-        if power > 0.05:
-            print(f"Anomaly detected! Strength: {power:.4f}")
-            send_sms_alert(power)
+    import numpy as np
+    from rtlsdr import RtlSdr
 
-except KeyboardInterrupt:
-    sdr.close()
-    print("Sentinel Offline.")
+    sdr = RtlSdr(device_index="127.0.0.1:1234")
+    try:
+        sdr.sample_rate = 2.048e6
+        sdr.center_freq = 433.92e6
+        sdr.gain = "auto"
+        print("Sentinel Active: Monitoring radio spectrum...")
+        while True:
+            samples = sdr.read_samples(1024)
+            power = np.mean(np.abs(samples))
+            if power > 0.05:
+                print(f"Anomaly detected! Strength: {power:.4f}")
+                send_sms_alert(power)
+    except KeyboardInterrupt:
+        print("Sentinel Offline.")
+    finally:
+        sdr.close()
+
+
+if __name__ == "__main__":
+    main()
