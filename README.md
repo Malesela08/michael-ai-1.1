@@ -64,13 +64,20 @@ payloads are returned in memory and are not persisted by the room.
 when `True` is requested. No live connector is implemented. The room does not
 send SMS or make external calls.
 
-The separate legacy [`sentinel.py`](src/core/logic/sentinel.py) uses a local
-Termux SMS command, not the dispatch room or a cloud call/SMS API. Set
-`MICHAEL_SENTINEL_SMS_NUMBER` to an E.164 number (for example,
-`+27123456789`) in the process environment before starting it. It requires
-Termux:API, SMS permissions, and a compatible SDR setup. Command acceptance
-does not confirm SMS delivery; failures and timeouts stop the sentinel.
-No live external call connector is implemented.
+The separate legacy [`sentinel.py`](src/core/logic/sentinel.py) sends SMS
+independently of the dispatch room. Set `MICHAEL_SENTINEL_SMS_NUMBER` to an
+E.164 number (for example, `+27123456789`) and configure the desired providers
+in the process environment as shown in `.env.example`. It tries SMS Gateway
+for Android (SMSGate), textbee.dev, Termux:API, Gammu, then Twilio, stopping
+at the first accepted request. Unconfigured cloud providers are skipped;
+Termux requires SMS permissions and Gammu requires an installed, configured
+modem. SMSGate defaults to the cloud endpoint; a local gateway requires an
+HTTPS proxy and its full send endpoint as `SMSGATE_URL`. textbee uses the
+account's default device. The sentinel also requires a compatible SDR setup.
+Acceptance does not confirm delivery. If every provider fails, the sentinel
+stops. A timeout or other ambiguous failure can still result in delivery, so
+fallback may send duplicate messages and incur charges. No live external call
+connector is implemented.
 
 The cloud app's public `/contact` page provides WhatsApp, phone, and SMS links
 using `MICHAEL_BUSINESS_PHONE_NUMBER` in E.164 format (for example,

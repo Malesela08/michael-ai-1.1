@@ -1,9 +1,11 @@
 import os
 
 if __package__:
-    from .communications import send_termux_sms, validate_phone_number
+    from .communications import validate_phone_number
+    from .sentinel_sms import send_sms
 else:
-    from communications import send_termux_sms, validate_phone_number
+    from communications import validate_phone_number
+    from sentinel_sms import send_sms
 
 
 def _recipient_number():
@@ -16,8 +18,8 @@ def _recipient_number():
 def send_sms_alert(strength):
     number = _recipient_number()
     message = f"ALERT: High energy signal detected (Strength: {strength:.4f})."
-    send_termux_sms(number, message)
-    print("SMS request accepted by Termux; delivery is not confirmed.")
+    provider = send_sms(number, message)
+    print(f"SMS request accepted by {provider}; delivery is not confirmed.")
 
 
 def main():
