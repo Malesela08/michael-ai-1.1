@@ -64,6 +64,14 @@ payloads are returned in memory and are not persisted by the room.
 when `True` is requested. No live connector is implemented. The room does not
 send SMS or make external calls.
 
+The separate legacy [`sentinel.py`](src/core/logic/sentinel.py) uses a local
+Termux SMS command, not the dispatch room or a cloud call/SMS API. Set
+`MICHAEL_SENTINEL_SMS_NUMBER` to an E.164 number (for example,
+`+27123456789`) in the process environment before starting it. It requires
+Termux:API, SMS permissions, and a compatible SDR setup. Command acceptance
+does not confirm SMS delivery; failures and timeouts stop the sentinel.
+No live external call connector is implemented.
+
 [`ParietalLobeSpatialRoom`](michael_ai/parietal_lobe.py) keeps the latest
 caller-supplied latitude/longitude position for each `zone`, `property`, or
 `vehicle` in memory. `update_position(kind, entity_id, latitude, longitude)`

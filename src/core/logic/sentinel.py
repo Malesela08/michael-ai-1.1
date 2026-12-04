@@ -1,43 +1,57 @@
 import os
-
-import numpy as np
-from rtlsdr import RtlSdr
-
-# --- CONFIGURATION ---
-MY_NUMBER = "+27812863953"
-# ---------------------
-
-# 1. Initialize SDR
-try:
-    sdr = RtlSdr(device_index="127.0.0.1:1234")
-    sdr.sample_rate = 2.048e6
-    sdr.center_freq = 433.92e6
-    sdr.gain = "auto"
-    print("Sentinel Active: Monitoring radio spectrum...")
-except Exception as e:
-    print(f"Connection Error: {e}")
-    exit()
+import re
+import subprocess
 
 
-# 2. Logic to send SMS
+def _recipient_number():
+    number = os.getenv("MICHAEL_SENTINEL_SMS_NUMBER", "").strip()
+    if not re.fullmatch(r"\+[1-9][0-9]{1,14}", number):
+        raise ValueError(
+            "MICHAEL_SENTINEL_SMS_NUMBER must be an E.164 number "
+            "(+ followed by 2 to 15 digits)."
+        )
+    return number
+
+
 def send_sms_alert(strength):
+    number = _recipient_number()
     message = f"ALERT: High energy signal detected (Strength: {strength:.4f})."
-    # Using the fixed number
-    os.system(f'termux-sms-send -n {MY_NUMBER} "{message}"')
-    print("Alert sent to your phone.")
+    try:
+        subprocess.run(
+            ["termux-sms-send", "-n", number, message],
+            check=True,
+            timeout=10,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError("Termux SMS request failed; delivery is not confirmed.") from error
+    print("SMS request accepted by Termux; delivery is not confirmed.")
 
 
-# 3. Monitoring Loop
-try:
-    while True:
-        samples = sdr.read_samples(1024)
-        power = np.mean(np.abs(samples))
+def main():
+    _recipient_number()
 
-        # Threshold (Adjust this if you get false alarms)
-        if power > 0.05:
-            print(f"Anomaly detected! Strength: {power:.4f}")
-            send_sms_alert(power)
+    import numpy as np
+    from rtlsdr import RtlSdr
 
-except KeyboardInterrupt:
-    sdr.close()
-    print("Sentinel Offline.")
+    sdr = RtlSdr(device_index="127.0.0.1:1234")
+    try:
+        sdr.sample_rate = 2.048e6
+        sdr.center_freq = 433.92e6
+        sdr.gain = "auto"
+        print("Sentinel Active: Monitoring radio spectrum...")
+        while True:
+            samples = sdr.read_samples(1024)
+            power = np.mean(np.abs(samples))
+            if power > 0.05:
+                print(f"Anomaly detected! Strength: {power:.4f}")
+                send_sms_alert(power)
+    except KeyboardInterrupt:
+        print("Sentinel Offline.")
+    finally:
+        sdr.close()
+
+
+if __name__ == "__main__":
+    main()
