@@ -25,8 +25,14 @@ integrations. Jetson deployment and hardware integration are not established
 by this repository.
 
 The [edge telemetry sync](../michael_ai/edge_to_cloud_sync.py) retains local
-records until it receives a matching cloud receipt. Its current endpoint
-defaults to localhost over HTTP; it is not a secured remote deployment.
+records until it receives a matching cloud receipt. Configure
+`MICHAEL_CLOUD_URL` with the reachable cloud base URL and
+`MICHAEL_EDGE_API_KEY` with the same bearer token configured by the cloud
+service; there is no localhost or HTTP default. Telemetry sync uses HTTPS for
+remote deployments and the operating system's configured network route, so the
+URL can point to a cloud host over the internet or a reachable edge-local
+service over Wi-Fi. HTTP is allowed only when `MICHAEL_ALLOW_INSECURE_HTTP=true`
+is explicitly set for a trusted test network.
 
 ## Michael AI 1.1 (Cloud)
 
@@ -58,8 +64,17 @@ The [arrival queue](../cloud_command/api/arrival.py) records urgent immediate
 messages in a fast lane, while the separately run
 [triage worker](../cloud_command/api/triage_worker.py) performs advisory review.
 Queueing does not itself deliver messages or dispatch emergency services.
+Both `/api/v1/telemetry/ingest` and `/api/v1/arrival/messages` require the
+`Authorization: Bearer <MICHAEL_EDGE_API_KEY>` header. Edge sync and handshake
+clients must configure `MICHAEL_CLOUD_URL` and `MICHAEL_EDGE_API_KEY`; missing
+or invalid credentials do not authenticate a request.
+The triangle bridge sends a 10-byte whisper pulse to the arrival endpoint and
+reports a cloud handshake only after receiving a matching message ID and room
+receipt. A configured Wi-Fi or internet route uses the URL's normal HTTPS
+network path; without a reachable endpoint and valid receipt, the pulse remains
+recorded locally and the result is queued.
 See the [README](../README.md#arrival-room-and-crewai-review) for details.
 
-The prototype API has no authentication or transport security and must not be
-exposed to untrusted networks. It is not an emergency-response, access-control,
+Use HTTPS when exposing the API beyond a trusted test network and protect the
+bearer token as a secret. The API is not an emergency-response, access-control,
 or autonomous enforcement system.
