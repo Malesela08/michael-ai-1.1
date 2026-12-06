@@ -5,13 +5,18 @@ Integrates Model Context Protocol (MCP) and StackQL infrastructure querying.
 
 import logging
 
+from triangle_bridge import CorpusCallosumBridge as TriangleBridge
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("CorpusCallosum")
 
 class CorpusCallosumBridge:
-    def __init__(self):
+    def __init__(self, edge_cloud_bridge=None):
         self.mcp_bridges = {}
         self.stackql_active = False
+        self.edge_cloud_bridge = (
+            edge_cloud_bridge if edge_cloud_bridge is not None else TriangleBridge()
+        )
         logger.info("🧠 [Corpus Callosum] Initializing central neural bridge...")
 
     def register_mcp_server(self, name: str, config: dict):
@@ -36,12 +41,16 @@ class CorpusCallosumBridge:
             return {"status": "error", "message": f"Unknown or inactive routing target: {domain}"}
 
     def _execute_stackql_query(self, payload: dict):
-        logger.info("Executing StackQL query infrastructure check...")
-        return {"source": "StackQL", "status": "success", "data": payload}
+        logger.info("Handshaking with cloud for StackQL infrastructure query...")
+        return self.edge_cloud_bridge.dispatch_handshake(
+            "MichaelAI_Edge", "infrastructure", "STACKQL_QUERY", {"query": payload}
+        )
 
     def _execute_mcp_bridge(self, domain: str, payload: dict):
-        logger.info(f"Executing MCP bridge for {domain}...")
-        return {"source": f"MCP-{domain}", "status": "success", "data": payload}
+        logger.info(f"Handshaking with cloud for MCP bridge {domain}...")
+        return self.edge_cloud_bridge.dispatch_handshake(
+            "MichaelAI_Edge", domain, "MCP_QUERY", {"query": payload}
+        )
 
 # Global singleton instance for agents to use
 corpus_callosum = CorpusCallosumBridge()
