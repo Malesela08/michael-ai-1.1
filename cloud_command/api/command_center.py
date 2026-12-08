@@ -6,17 +6,23 @@ import os
 import sqlite3
 import uuid
 from contextlib import closing
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.core.logic.communications import build_contact_links
+from src.core.logic.sms_failover import (
+    AlertMetadata,
+    SMSDispatchError,
+    dispatch_relay_sms,
+)
 
 from . import arrival
 
@@ -79,6 +85,39 @@ class ArrivalPayload(BaseModel):
     execution_mode: Literal["immediate", "pending"] = "immediate"
     offline_queued: bool = False
     direction: Literal["incoming", "outgoing"] = "incoming"
+
+
+class SMSRelayPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    number: str = Field(pattern=r"^\+[1-9][0-9]{1,14}$")
+    message: str = Field(min_length=1, max_length=1600)
+    device_id: str | None = Field(default=None, max_length=128)
+    zone_or_vehicle_id: str | None = Field(default=None, max_length=128)
+    confidence_score: float | None = Field(
+        default=None, ge=0, le=1, allow_inf_nan=False
+    )
+    allow_paid: bool = Field(default=False, strict=True)
+
+
+@app.post("/api/v1/sms/relay", dependencies=[Depends(require_edge_token)])
+def relay_sms(payload: SMSRelayPayload):
+    metadata = AlertMetadata(
+        device_id=payload.device_id,
+        zone_or_vehicle_id=payload.zone_or_vehicle_id,
+        confidence_score=payload.confidence_score,
+    )
+    try:
+        result = dispatch_relay_sms(
+            payload.number, payload.message, metadata, allow_paid=payload.allow_paid
+        )
+    except SMSDispatchError as error:
+        raise HTTPException(status_code=503, detail="SMS relay unavailable") from error
+    return {
+        "provider": result.provider,
+        "delivery_confirmed": False,
+        "fallback_errors": [asdict(error) for error in result.fallback_errors],
+    }
 
 
 def _database_path():
