@@ -10,28 +10,36 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.core.logic.communications import build_contact_links
 
-from . import arrival
+from . import arrival, auth_otp
 
 app = FastAPI(title="Michael AI 1.1 Cloud Command Center", version="1.1.0")
+app.include_router(auth_otp.router)
 logger = logging.getLogger(__name__)
 bearer = HTTPBearer(auto_error=False)
 
 
-def require_edge_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+def require_edge_token(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+):
     expected = os.getenv("MICHAEL_EDGE_API_KEY", "")
-    if not expected or credentials is None or not hmac.compare_digest(
-        credentials.credentials.encode("utf-8"), expected.encode("utf-8")
+    if (
+        not expected
+        or credentials is None
+        or not hmac.compare_digest(
+            credentials.credentials.encode("utf-8"), expected.encode("utf-8")
+        )
     ):
         raise HTTPException(
-            status_code=401, detail="Invalid or missing bearer token",
+            status_code=401,
+            detail="Invalid or missing bearer token",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -49,7 +57,8 @@ def _json_safe(value: Any) -> Any:
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, error: RequestValidationError):
     return JSONResponse(
-        status_code=422, content={"detail": _json_safe(jsonable_encoder(error.errors()))}
+        status_code=422,
+        content={"detail": _json_safe(jsonable_encoder(error.errors()))},
     )
 
 
@@ -138,7 +147,11 @@ def receive_message(payload: ArrivalPayload):
             receipt_id, _ = arrival.receive(conn.cursor(), message)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return {"status": "received", "message_id": payload.message_id, "room_receipt_id": receipt_id}
+    return {
+        "status": "received",
+        "message_id": payload.message_id,
+        "room_receipt_id": receipt_id,
+    }
 
 
 @app.post("/api/v1/telemetry/ingest", dependencies=[Depends(require_edge_token)])
@@ -172,14 +185,19 @@ def ingest_telemetry(payload: TelemetryPayload):
             if not inserted:
                 existing = cursor.execute(
                     """
-                    SELECT node_id, domain, event_type, confidence_score, status, event_timestamp
+                    SELECT node_id, domain, event_type, confidence_score, status,
+                           event_timestamp
                     FROM cloud_telemetry_hub WHERE event_id = ?
                     """,
                     (payload.event_id,),
                 ).fetchone()
                 if existing != (
-                    payload.node_id, payload.domain, payload.event_type,
-                    payload.confidence_score, payload.status, payload.event_timestamp,
+                    payload.node_id,
+                    payload.domain,
+                    payload.event_type,
+                    payload.confidence_score,
+                    payload.status,
+                    payload.event_timestamp,
                 ):
                     raise ValueError("event_id already belongs to different telemetry")
             message_id = payload.event_id or str(uuid.uuid4())
@@ -214,12 +232,18 @@ def ingest_telemetry(payload: TelemetryPayload):
         raise HTTPException(status_code=409, detail=str(error)) from error
     except Exception:
         logger.exception("Telemetry ingestion failed")
-        raise HTTPException(status_code=500, detail="Telemetry ingestion failed") from None
+        raise HTTPException(
+            status_code=500, detail="Telemetry ingestion failed"
+        ) from None
 
 
 @app.get("/api/v1/status")
 def system_status():
-    return {"system": "Michael AI 1.1 Cloud Command Center", "state": "ACTIVE", "mode": "Cloud Synchronization Hub"}
+    return {
+        "system": "Michael AI 1.1 Cloud Command Center",
+        "state": "ACTIVE",
+        "mode": "Cloud Synchronization Hub",
+    }
 
 
 @app.get("/contact", response_class=HTMLResponse)
@@ -227,7 +251,9 @@ def contact_page():
     try:
         links = build_contact_links(os.getenv("MICHAEL_BUSINESS_PHONE_NUMBER", ""))
     except ValueError as error:
-        raise HTTPException(status_code=503, detail="Business contact is not configured.") from error
+        raise HTTPException(
+            status_code=503, detail="Business contact is not configured."
+        ) from error
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -235,16 +261,19 @@ def contact_page():
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Contact Michael AI</title>
   <style>
-    body {{ font: 1rem system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }}
+    body {{ font: 1rem system-ui, sans-serif; max-width: 40rem;
+            margin: 3rem auto; padding: 0 1rem; }}
     nav {{ display: flex; flex-wrap: wrap; gap: .75rem; }}
-    a {{ background: #164a83; color: white; padding: .75rem 1rem; border-radius: .4rem; text-decoration: none; }}
+    a {{ background: #164a83; color: white; padding: .75rem 1rem;
+         border-radius: .4rem; text-decoration: none; }}
     a:focus-visible {{ outline: 3px solid #111; outline-offset: 3px; }}
   </style>
 </head>
 <body>
   <main>
     <h1>Contact us</h1>
-    <p>Choose an app to contact the business. Your provider may charge for calls or SMS.</p>
+    <p>Choose an app to contact the business.
+       Your provider may charge for calls or SMS.</p>
     <nav aria-label="Contact options">
       <a href="{links["whatsapp"]}">WhatsApp</a>
       <a href="{links["phone"]}">Call</a>
@@ -257,4 +286,5 @@ def contact_page():
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=8000)
