@@ -67,6 +67,34 @@ access. Before exposing the API publicly, add infrastructure-level per-client
 rate limits and email-abuse controls, and serve it over HTTPS. SMTP delivery
 failure rolls back the new code; timeouts can still deliver an unusable email.
 
+### Passwordless device trust
+
+Devices authenticate with hardware identity, never passwords. The
+[`device_trust`](device_trust) package derives a SHA-256 footprint from stable
+identifiers (`/etc/machine-id`, DMI/board serials, Raspberry Pi/device-tree
+serials, the primary physical NIC, and Android/Termux `getprop` serials) and
+keeps an Ed25519 key locally (mode 0600). Enrollment sends only `device_id`,
+`footprint_hash` and `public_key`:
+
+- `POST /auth/device/enroll` creates a `pending` device; it is never trusted.
+- `POST /auth/device/approve` and `POST /auth/device/revoke` take
+  `{"device_id", "email", "otp"}`; the email must be listed in
+  `DEVICE_TRUST_APPROVER_EMAILS` and the `auth_otp` code is consumed once.
+  Revocation is immediate and permanent for that `device_id`.
+- Protected routes use `require_trusted_device`: the device must be `approved`,
+  the footprint must match the enrolled one, and the request must carry a fresh
+  (60s) timestamp and unused nonce signed over method, path, query and body
+  (`device_trust.signed_headers`). Failures return `403 DEVICE_NOT_TRUSTED`.
+  `GET /auth/device/whoami` demonstrates this.
+
+A middleware rejects any password field (`password`, `new_password`,
+`confirm_password`, `password_hash`, ...) or `/auth/password*` route with
+`403 PASSWORD_AUTH_DISABLED`, and no password endpoints exist. A footprint is
+an identifier an attacker with root on the same hardware can read, so it
+complements, and does not replace, protecting the device key file. Existing
+edge endpoints still use `MICHAEL_EDGE_API_KEY` bearer auth; migrating them to
+device trust is a separate step.
+
 The offline [`ChamberedDispatchRoom`](michael_ai/dispatch_room.py) accepts a
 non-empty JSON-serializable incident dictionary (including arrival messages),
 a non-empty list of unique recipients (`police`, `owner`, or

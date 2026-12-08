@@ -167,10 +167,10 @@ def request_otp(payload: OTPRequest):
     return {"status": "sent", "expires_in": OTP_LIFETIME}
 
 
-@router.post("/verify")
-def verify_otp(payload: OTPVerification):
+def check_otp(email: str, otp: str) -> None:
+    """Consume a valid OTP once; raise the HTTP error for any other outcome."""
     secret = _secret()
-    email = str(payload.email).lower()
+    email = email.lower()
     outcome = "invalid"
     try:
         with closing(_connection()) as connection, connection:
@@ -189,9 +189,7 @@ def verify_otp(payload: OTPVerification):
                     outcome = "expired"
                 elif attempts >= MAX_ATTEMPTS:
                     outcome = "locked"
-                elif hmac.compare_digest(
-                    otp_hash, _hash_otp(secret, email, payload.otp)
-                ):
+                elif hmac.compare_digest(otp_hash, _hash_otp(secret, email, otp)):
                     connection.execute(
                         "UPDATE auth_otp SET is_verified=1 WHERE email=?", (email,)
                     )
@@ -209,7 +207,7 @@ def verify_otp(payload: OTPVerification):
             status_code=503, detail="Email verification is unavailable"
         ) from None
     if outcome == "verified":
-        return {"status": "verified"}
+        return
     if outcome == "expired":
         raise HTTPException(status_code=410, detail="OTP expired")
     if outcome == "locked":
@@ -217,3 +215,9 @@ def verify_otp(payload: OTPVerification):
             status_code=429, detail="OTP locked after too many attempts"
         )
     raise HTTPException(status_code=400, detail="Invalid OTP")
+
+
+@router.post("/verify")
+def verify_otp(payload: OTPVerification):
+    check_otp(str(payload.email), payload.otp)
+    return {"status": "verified"}
