@@ -5,23 +5,43 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.core.logic import sentinel
-from src.core.logic import communications
-from src.core.logic import sentinel_sms
+from src.core.logic import communications, sentinel, sms_failover
 from src.core.logic.tasks_hub import DigitalComrade
 
 
 @pytest.fixture(autouse=True)
 def clear_sms_provider_configuration(monkeypatch):
     for name in (
-        "SMSGATE_USERNAME", "SMSGATE_PASSWORD", "SMSGATE_URL",
-        "TEXTBEE_API_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN",
+        "SMSGATE_USERNAME",
+        "SMSGATE_PASSWORD",
+        "SMSGATE_URL",
+        "SMSGATE_TOKEN",
+        "TEXTBEE_API_KEY",
+        "TEXTBEE_DEVICE_ID",
+        "TEXTBEE_URL",
+        "GAMMU_CONFIG_PATH",
+        "ANDROID_ROOT",
+        "TWILIO_ACCOUNT_SID",
+        "TWILIO_AUTH_TOKEN",
         "TWILIO_FROM_NUMBER",
+        "TWILIO_CLIENT_FUNDED_ENABLED",
     ):
         monkeypatch.delenv(name, raising=False)
 
 
-@pytest.mark.parametrize("number", [None, "", "  ", "0812345678", "+012345", "+27 123456789", "+1234567890123456", "+1;echo"])
+@pytest.mark.parametrize(
+    "number",
+    [
+        None,
+        "",
+        "  ",
+        "0812345678",
+        "+012345",
+        "+27 123456789",
+        "+1234567890123456",
+        "+1;echo",
+    ],
+)
 def test_invalid_recipient_fails_before_running_command(monkeypatch, number):
     if number is None:
         monkeypatch.delenv("MICHAEL_SENTINEL_SMS_NUMBER", raising=False)
@@ -34,162 +54,243 @@ def test_invalid_recipient_fails_before_running_command(monkeypatch, number):
     run.assert_not_called()
 
 
-def test_sms_uses_validated_number_and_checked_command(monkeypatch, capsys):
+def test_sentinel_uses_validated_number_and_reports_acceptance(monkeypatch, capsys):
     monkeypatch.setenv("MICHAEL_SENTINEL_SMS_NUMBER", " +27123456789 ")
-    run = Mock()
-    monkeypatch.setattr(communications.subprocess, "run", run)
+    send = Mock(return_value="Gammu")
+    monkeypatch.setattr(sentinel, "send_sms", send)
     sentinel.send_sms_alert(0.125)
-    run.assert_called_once_with(
-        ["termux-sms-send", "-n", "+27123456789", "ALERT: High energy signal detected (Strength: 0.1250)."],
-        check=True, timeout=10, capture_output=True, text=True,
+    send.assert_called_once_with(
+        "+27123456789", "ALERT: High energy signal detected (Strength: 0.1250)."
     )
-    assert "delivery is not confirmed" in capsys.readouterr().out
+    assert "Gammu" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("failure", [
-    FileNotFoundError("missing"),
-    subprocess.CalledProcessError(1, "termux-sms-send"),
-    subprocess.TimeoutExpired("termux-sms-send", 10),
-])
-def test_sms_command_failures_are_reported(monkeypatch, failure, capsys):
-    monkeypatch.setenv("MICHAEL_SENTINEL_SMS_NUMBER", "+27123456789")
-    monkeypatch.setattr(communications.subprocess, "run", Mock(side_effect=failure))
-    with pytest.raises(RuntimeError, match="delivery is not confirmed"):
-        sentinel.send_sms_alert(0.1)
-    assert "accepted" not in capsys.readouterr().out
+def test_first_success_stops_backups(monkeypatch):
+    providers = [Mock() for _ in range(5)]
+    for name, provider in zip(
+        ("_gammu", "_smsgate", "_termux", "_textbee", "_twilio"), providers, strict=True
+    ):
+        monkeypatch.setattr(sms_failover, name, provider)
+    monkeypatch.setenv("TWILIO_CLIENT_FUNDED_ENABLED", "true")
+    result = sms_failover.dispatch_sms("+27123456789", "Alert")
+    assert result.provider == "Gammu"
+    assert result.latency_ms >= 0
+    assert result.fallback_errors == ()
+    providers[0].assert_called_once_with("+27123456789", "Alert")
+    for provider in providers[1:]:
+        provider.assert_not_called()
 
 
-def test_smsgate_success_stops_fallback(monkeypatch):
+def test_fallback_order_and_metadata(monkeypatch, caplog):
+    attempts = []
+    names = ("Gammu", "SMSGate", "Termux", "textbee", "Twilio")
+    for index, (attribute, name) in enumerate(
+        zip(
+            ("_gammu", "_smsgate", "_termux", "_textbee", "_twilio"), names, strict=True
+        )
+    ):
+
+        def send(number, message, provider=name, fails=index < 4):
+            attempts.append(provider)
+            if fails:
+                raise RuntimeError("request failed or timed out")
+
+        monkeypatch.setattr(sms_failover, attribute, send)
+    monkeypatch.setenv("TWILIO_CLIENT_FUNDED_ENABLED", "true")
+    result = sms_failover.dispatch_sms("+27123456789", "Alert")
+    assert attempts == list(names)
+    assert result.provider == "Twilio"
+    assert [error.provider for error in result.fallback_errors] == list(names[:4])
+    assert all(
+        error.reason == "request failed or timed out"
+        for error in result.fallback_errors
+    )
+    assert all(error.latency_ms >= 0 for error in result.fallback_errors)
+    assert [record.provider for record in caplog.records] == list(names[:4])
+
+
+@pytest.mark.parametrize("enabled", ["false", "", "1", "yes"])
+def test_twilio_not_attempted_without_explicit_opt_in(monkeypatch, enabled):
+    for name in ("_gammu", "_smsgate", "_termux", "_textbee"):
+        monkeypatch.setattr(
+            sms_failover, name, Mock(side_effect=RuntimeError("unavailable"))
+        )
+    twilio = Mock()
+    monkeypatch.setattr(sms_failover, "_twilio", twilio)
+    monkeypatch.setenv("TWILIO_CLIENT_FUNDED_ENABLED", enabled)
+    with pytest.raises(sms_failover.SMSDispatchError) as exc:
+        sms_failover.dispatch_sms("+27123456789", "Alert")
+    assert [error.provider for error in exc.value.fallback_errors] == [
+        "Gammu",
+        "SMSGate",
+        "Termux",
+        "textbee",
+    ]
+    twilio.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        FileNotFoundError(),
+        subprocess.CalledProcessError(1, "gammu"),
+        subprocess.TimeoutExpired("gammu", 10),
+    ],
+)
+def test_gammu_command_failures_trigger_smsgate(monkeypatch, failure):
+    monkeypatch.setenv("GAMMU_CONFIG_PATH", "/path/to/config")
+    monkeypatch.setenv("SMSGATE_URL", "http://192.168.1.10:8080/3rdparty/v1/messages")
+    monkeypatch.setenv("SMSGATE_TOKEN", "secret")
+    run = Mock(side_effect=failure)
+    post = Mock(return_value=SimpleNamespace(status_code=202))
+    monkeypatch.setattr(sms_failover.subprocess, "run", run)
+    monkeypatch.setattr(sms_failover.requests, "post", post)
+    result = sms_failover.dispatch_sms("+27123456789", "Alert")
+    assert result.provider == "SMSGate"
+    run.assert_called_once_with(
+        [
+            "gammu",
+            "-c",
+            "/path/to/config",
+            "sendsms",
+            "TEXT",
+            "+27123456789",
+            "-unicode",
+        ],
+        input="Alert",
+        check=True,
+        timeout=10,
+        capture_output=True,
+        text=True,
+    )
+    post.assert_called_once_with(
+        "http://192.168.1.10:8080/3rdparty/v1/messages",
+        headers={"Authorization": "Bearer secret"},
+        json={"textMessage": {"text": "Alert"}, "phoneNumbers": ["+27123456789"]},
+        timeout=10,
+        allow_redirects=False,
+    )
+
+
+def test_real_transport_fallback_order_and_twilio_request(monkeypatch):
+    for name, value in {
+        "ANDROID_ROOT": "/system",
+        "SMSGATE_URL": "https://gateway.example/3rdparty/v1/messages",
+        "SMSGATE_TOKEN": "gateway-secret",
+        "TEXTBEE_API_KEY": "bee-secret",
+        "TEXTBEE_DEVICE_ID": "device",
+        "TWILIO_ACCOUNT_SID": "AC" + "a" * 32,
+        "TWILIO_AUTH_TOKEN": "twilio-secret",
+        "TWILIO_FROM_NUMBER": "+441234567890",
+        "TWILIO_CLIENT_FUNDED_ENABLED": "true",
+    }.items():
+        monkeypatch.setenv(name, value)
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append(command[0])
+        raise FileNotFoundError()
+
+    def post(url, **kwargs):
+        if "gateway.example" in url:
+            calls.append("SMSGate")
+            raise sms_failover.requests.Timeout("private detail")
+        if "textbee.dev" in url:
+            calls.append("textbee")
+            assert kwargs["json"]["deviceId"] == "device"
+            return SimpleNamespace(status_code=503)
+        calls.append("Twilio")
+        assert kwargs["auth"] == ("AC" + "a" * 32, "twilio-secret")
+        assert kwargs["data"] == {
+            "To": "+27123456789",
+            "From": "+441234567890",
+            "Body": "Alert",
+        }
+        return SimpleNamespace(status_code=201)
+
+    monkeypatch.setattr(sms_failover.subprocess, "run", run)
+    monkeypatch.setattr(sms_failover.requests, "post", post)
+    result = sms_failover.dispatch_sms("+27123456789", "Alert")
+    assert calls == ["gammu", "SMSGate", "termux-sms-send", "textbee", "Twilio"]
+    assert result.provider == "Twilio"
+    assert "private detail" not in repr(result.fallback_errors)
+
+
+def test_termux_is_not_invoked_outside_android(monkeypatch):
+    send = Mock()
+    monkeypatch.setattr(sms_failover, "send_termux_sms", send)
+    with pytest.raises(RuntimeError, match="not running on Android"):
+        sms_failover._termux("+27123456789", "Alert")
+    send.assert_not_called()
+
+
+def test_termux_acceptance_on_android(monkeypatch):
+    monkeypatch.setenv("ANDROID_ROOT", "/system")
+    send = Mock()
+    monkeypatch.setattr(sms_failover, "send_termux_sms", send)
+    sms_failover._termux("+27123456789", "Alert")
+    send.assert_called_once_with("+27123456789", "Alert")
+
+
+def test_textbee_default_device_and_self_hosted_endpoint(monkeypatch):
+    monkeypatch.setenv("TEXTBEE_API_KEY", "secret")
+    monkeypatch.setenv("TEXTBEE_URL", "http://192.168.1.20/api/v1/gateway/send-sms")
+    post = Mock(return_value=SimpleNamespace(status_code=200))
+    monkeypatch.setattr(sms_failover.requests, "post", post)
+    sms_failover._textbee("+27123456789", "Alert")
+    post.assert_called_once_with(
+        "http://192.168.1.20/api/v1/gateway/send-sms",
+        headers={"x-api-key": "secret"},
+        json={"recipients": ["+27123456789"], "message": "Alert"},
+        timeout=10,
+        allow_redirects=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.com/message",
+        "https://u:p@example.com",
+        "https://@example.com",
+        "https://[bad",
+    ],
+)
+def test_invalid_gateway_url_never_sends_credentials(monkeypatch, url):
+    monkeypatch.setenv("SMSGATE_URL", url)
+    monkeypatch.setenv("SMSGATE_TOKEN", "secret")
+    post = Mock()
+    monkeypatch.setattr(sms_failover.requests, "post", post)
+    with pytest.raises(RuntimeError, match="SMSGATE_URL"):
+        sms_failover._smsgate("+27123456789", "Alert")
+    post.assert_not_called()
+
+
+def test_legacy_smsgate_basic_auth(monkeypatch):
     monkeypatch.setenv("SMSGATE_USERNAME", "user")
     monkeypatch.setenv("SMSGATE_PASSWORD", "secret")
     post = Mock(return_value=SimpleNamespace(status_code=202))
-    run = Mock()
-    monkeypatch.setattr(sentinel_sms.requests, "post", post)
-    monkeypatch.setattr(communications.subprocess, "run", run)
-    assert sentinel_sms.send_sms("+27123456789", "Alert") == "SMSGate"
-    post.assert_called_once_with(
-        "https://api.sms-gate.app/3rdparty/v1/messages",
-        auth=("user", "secret"),
-        json={"textMessage": {"text": "Alert"}, "phoneNumbers": ["+27123456789"]},
-        timeout=10, allow_redirects=False,
-    )
-    run.assert_not_called()
-
-
-def test_smsgate_failure_falls_back_to_textbee(monkeypatch, caplog):
-    monkeypatch.setenv("SMSGATE_USERNAME", "user")
-    monkeypatch.setenv("SMSGATE_PASSWORD", "secret")
-    monkeypatch.setenv("TEXTBEE_API_KEY", "key")
-    post = Mock(side_effect=[SimpleNamespace(status_code=503), SimpleNamespace(status_code=201)])
-    monkeypatch.setattr(sentinel_sms.requests, "post", post)
-    monkeypatch.setattr(communications.subprocess, "run", Mock())
-    assert sentinel_sms.send_sms("+27123456789", "Alert") == "textbee"
-    assert "SMSGate SMS request failed" in caplog.text
-    assert post.call_args_list[1].kwargs == {
-        "headers": {"x-api-key": "key"},
-        "json": {"recipients": ["+27123456789"], "message": "Alert"},
-        "timeout": 10, "allow_redirects": False,
-    }
-    communications.subprocess.run.assert_not_called()
-
-
-def test_termux_failure_falls_back_to_gammu(monkeypatch):
-    run = Mock(side_effect=[FileNotFoundError(), None])
-    monkeypatch.setattr(communications.subprocess, "run", run)
-    assert sentinel_sms.send_sms("+27123456789", "Alert") == "Gammu"
-    assert run.call_args_list[1].args[0] == ["gammu", "sendsms", "TEXT", "+27123456789", "-unicode"]
-    assert run.call_args_list[1].kwargs == {
-        "input": "Alert", "check": True, "timeout": 10, "capture_output": True, "text": True,
-    }
-
-
-def test_all_earlier_failures_fall_back_to_twilio(monkeypatch):
-    monkeypatch.setenv("SMSGATE_USERNAME", "user")
-    monkeypatch.setenv("SMSGATE_PASSWORD", "secret")
-    monkeypatch.setenv("TEXTBEE_API_KEY", "key")
-    sid = "AC" + "a" * 32
-    monkeypatch.setenv("TWILIO_ACCOUNT_SID", sid)
-    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "token")
-    monkeypatch.setenv("TWILIO_FROM_NUMBER", "+441234567890")
-    post = Mock(side_effect=[
-        sentinel_sms.requests.Timeout("secret"),
-        SimpleNamespace(status_code=503),
-        SimpleNamespace(status_code=201),
-    ])
-    monkeypatch.setattr(sentinel_sms.requests, "post", post)
-    monkeypatch.setattr(communications.subprocess, "run", Mock(side_effect=FileNotFoundError()))
-    assert sentinel_sms.send_sms("+27123456789", "Alert") == "Twilio"
-    post.assert_called_with(
-        f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json",
-        auth=(sid, "token"),
-        data={"To": "+27123456789", "From": "+441234567890", "Body": "Alert"},
-        timeout=10, allow_redirects=False,
-    )
-
-
-def test_complete_fallback_order(monkeypatch):
-    for name, value in {
-        "SMSGATE_USERNAME": "user", "SMSGATE_PASSWORD": "secret",
-        "TEXTBEE_API_KEY": "key", "TWILIO_ACCOUNT_SID": "AC" + "a" * 32,
-        "TWILIO_AUTH_TOKEN": "token", "TWILIO_FROM_NUMBER": "+441234567890",
-    }.items():
-        monkeypatch.setenv(name, value)
-    attempts = []
-
-    def post(url, **kwargs):
-        attempts.append(url)
-        return SimpleNamespace(status_code=201 if "twilio.com" in url else 503)
-
-    def run(command, **kwargs):
-        attempts.append(command[0])
-        raise FileNotFoundError()
-
-    monkeypatch.setattr(sentinel_sms.requests, "post", post)
-    monkeypatch.setattr(communications.subprocess, "run", run)
-    assert sentinel_sms.send_sms("+27123456789", "Alert") == "Twilio"
-    assert attempts == [
-        "https://api.sms-gate.app/3rdparty/v1/messages",
-        "https://api.textbee.dev/api/v1/gateway/send-sms",
-        "termux-sms-send", "gammu",
-        "https://api.twilio.com/2010-04-01/Accounts/" + "AC" + "a" * 32 + "/Messages.json",
-    ]
-
-
-def test_misconfigured_providers_fail_safely_and_report_exhaustion(monkeypatch, caplog):
-    monkeypatch.setenv("SMSGATE_USERNAME", "user")
-    monkeypatch.setenv("TEXTBEE_API_KEY", "secret")
-    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "invalid")
-    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "secret")
-    monkeypatch.setenv("TWILIO_FROM_NUMBER", "+441234567890")
-    post = Mock(return_value=SimpleNamespace(status_code=401))
-    monkeypatch.setattr(sentinel_sms.requests, "post", post)
-    monkeypatch.setattr(communications.subprocess, "run", Mock(side_effect=FileNotFoundError()))
-    with pytest.raises(RuntimeError, match="all available providers"):
-        sentinel_sms.send_sms("+27123456789", "Alert")
-    assert all(name in caplog.text for name in ("SMSGate", "textbee", "Termux", "Gammu", "Twilio"))
-    assert "secret" not in caplog.text
-    assert post.call_count == 1
-
-
-@pytest.mark.parametrize("url", ["http://localhost:8080/message", "https://[bad", "https://u:p@example.com"])
-def test_invalid_smsgate_url_falls_back_without_sending_credentials(monkeypatch, url):
-    monkeypatch.setenv("SMSGATE_USERNAME", "user")
-    monkeypatch.setenv("SMSGATE_PASSWORD", "secret")
-    monkeypatch.setenv("SMSGATE_URL", url)
-    post = Mock()
-    monkeypatch.setattr(sentinel_sms.requests, "post", post)
-    monkeypatch.setattr(communications.subprocess, "run", Mock())
-    assert sentinel_sms.send_sms("+27123456789", "Alert") == "Termux"
-    post.assert_not_called()
+    monkeypatch.setattr(sms_failover.requests, "post", post)
+    sms_failover._smsgate("+27123456789", "Alert")
+    assert post.call_args.kwargs["auth"] == ("user", "secret")
+    assert post.call_args.args[0] == "https://api.sms-gate.app/3rdparty/v1/messages"
 
 
 def test_sentinel_closes_sdr_when_sms_fails(monkeypatch):
     monkeypatch.setenv("MICHAEL_SENTINEL_SMS_NUMBER", "+27123456789")
     device = Mock()
     device.read_samples.return_value = [1]
-    monkeypatch.setitem(sys.modules, "rtlsdr", SimpleNamespace(RtlSdr=Mock(return_value=device)))
-    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(abs=lambda samples: samples, mean=lambda samples: 1.0))
-    monkeypatch.setattr(sentinel, "send_sms_alert", Mock(side_effect=RuntimeError("failed")))
+    monkeypatch.setitem(
+        sys.modules, "rtlsdr", SimpleNamespace(RtlSdr=Mock(return_value=device))
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "numpy",
+        SimpleNamespace(abs=lambda samples: samples, mean=lambda samples: 1.0),
+    )
+    monkeypatch.setattr(
+        sentinel, "send_sms_alert", Mock(side_effect=RuntimeError("failed"))
+    )
     with pytest.raises(RuntimeError, match="failed"):
         sentinel.main()
     device.close.assert_called_once()
