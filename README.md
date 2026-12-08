@@ -67,17 +67,23 @@ send SMS or make external calls.
 The separate legacy [`sentinel.py`](src/core/logic/sentinel.py) sends SMS
 independently of the dispatch room. Set `MICHAEL_SENTINEL_SMS_NUMBER` to an
 E.164 number (for example, `+27123456789`) and configure the desired providers
-in the process environment as shown in `.env.example`. It tries Gammu,
-SMS Gateway for Android (SMSGate), Termux:API, textbee, then Twilio, stopping
-at the first accepted request. Twilio requires explicit client-funded opt-in
-with `TWILIO_CLIENT_FUNDED_ENABLED=true`. Termux requires Android and SMS
+in the process environment as shown in `.env.example`. `NODE_ROLE` defaults to
+`house`. House tries local SMSGate, Gammu, Termux, textbee, then Twilio; cloud
+tries textbee, cloud SMSGate, then Twilio; car tries Gammu, Termux, local
+SMSGate, then the authenticated HTTPS cloud relay. The relay tries textbee
+then Twilio, requiring `TWILIO_CLIENT_FUNDED_ENABLED=true` on both the car
+and cloud to permit Twilio. The other roles also require this opt-in. Dispatch
+stops at the first accepted request. Termux requires Android and SMS
 permissions; Gammu requires an installed, configured modem. SMSGate requires
 its full send endpoint and token or legacy username/password. Local HTTP
 endpoints must use localhost or a private IP; HTTPS is preferred. textbee
 uses the account's default device unless a device ID is configured.
 The reusable `sms_failover.dispatch_sms` returns the accepting provider,
 total latency, and fallback errors; exhaustion raises `SMSDispatchError` with
-the errors. The sentinel also requires a compatible SDR setup.
+the errors. Optional `AlertMetadata` carries device, zone/vehicle and confidence
+fields into structured logs, with unset values recorded as null. Confidence
+must be between 0 and 1; signal strength is not inferred as confidence.
+The sentinel also requires a compatible SDR setup.
 Acceptance does not confirm delivery. If every provider fails, the sentinel
 stops. A timeout or other ambiguous failure can still result in delivery, so
 fallback may send duplicate messages and incur charges. No live external call
