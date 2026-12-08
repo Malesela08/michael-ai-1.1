@@ -18,10 +18,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.core.logic.communications import build_contact_links
 
-from . import arrival, auth_otp
+from . import arrival, auth_otp, device_auth, password_guard
 
 app = FastAPI(title="Michael AI 1.1 Cloud Command Center", version="1.1.0")
 app.include_router(auth_otp.router)
+app.include_router(device_auth.router)
+password_guard.install(app)
 logger = logging.getLogger(__name__)
 bearer = HTTPBearer(auto_error=False)
 

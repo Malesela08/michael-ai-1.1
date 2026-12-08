@@ -1,5 +1,6 @@
 # Dependencies imported by the Python tools and services in this workspace.
 crewai[litellm]
+cryptography>=42.0.0
 email-validator>=2.0.0
 fastapi>=0.100.0
 httpx
