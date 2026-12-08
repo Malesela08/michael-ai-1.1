@@ -51,6 +51,22 @@ advisory triage; Jetson deployment, OBD-II and physical controller integrations,
 the concierge, external dispatch, and chat auto-deletion are not established
 here. Seven-day deletion alone would not establish POPIA compliance.
 
+### Email verification
+
+The cloud API exposes `POST /auth/otp/request` with `{"email": "user@example.com"}`
+and `POST /auth/otp/verify` with `{"email": "user@example.com", "otp": "000000"}`.
+Codes expire after 10 minutes, can be used once, and lock after five failed
+attempts. Resending is limited to once per 60 seconds; attempts carry over
+to replacement codes until expiration. Configure the SMTP and independent
+`AUTH_OTP_HASH_SECRET` values described in `.env.example`, and protect the
+SQLite database specified by `AUTH_OTP_DB_PATH`. SMTP uses authenticated
+STARTTLS. Changing the secret invalidates outstanding codes.
+
+Verification records are not accounts or login sessions and do not authorize
+access. Before exposing the API publicly, add infrastructure-level per-client
+rate limits and email-abuse controls, and serve it over HTTPS. SMTP delivery
+failure rolls back the new code; timeouts can still deliver an unusable email.
+
 The offline [`ChamberedDispatchRoom`](michael_ai/dispatch_room.py) accepts a
 non-empty JSON-serializable incident dictionary (including arrival messages),
 a non-empty list of unique recipients (`police`, `owner`, or
