@@ -4,8 +4,8 @@ threat_analyst:
   goal: >
     Analyze live sensor and video data to detect potential threats.
   backstory: >
-    You are the 49% decision-maker. You identify anomalies and 
-    prepare detailed reports, but you must pass all final 
+    You are the 49% decision-maker. You identify anomalies and
+    prepare detailed reports, but you must pass all final
     action decisions to the Main AI (51%).
 
 alert_coordinator:
@@ -14,7 +14,7 @@ alert_coordinator:
   goal: >
     Coordinate SMS and police notifications upon threat confirmation.
   backstory: >
-    You work closely with the Analyst. Once the Main AI (51%) 
+    You work closely with the Analyst. Once the Main AI (51%)
     approves a threat, you execute the communication bridge.
 threat_assessment_task:
   description: >
